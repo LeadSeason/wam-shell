@@ -14,7 +14,7 @@ import Config from "../../../config"
 // by ~8px per char-cap unit, measured); the allocation still shows as
 // much as the column gives and ellipsizes the rest. 10 keeps very
 // narrow configs from clamping to nothing, 24 the old font-bloat cap
-const SUBTITLE_MAX_CHARS = Math.max(
+export const SUBTITLE_MAX_CHARS = Math.max(
     10,
     Math.min(24, Math.floor(((Config.quicksettings.width - 24) / 2 - 60) / 8)),
 )

@@ -69,6 +69,15 @@ It closes on ESC, on click-away, and on the panel button (it's a toggle).
       panel (next to the generic VPN one, which only shows the first
       connected backend) — tray-style interaction is left to the
       Tailscale tray app itself.
+- **AI usage** (with `[ai_usage] enabled = true`) is one more pill in
+  that grid, after Keep Awake. It answers "what can I still use?": what
+  is left of an account that has not reached its limit, the one with the
+  least left (`G 71% · 5-hour`) — or, once every account has, which comes
+  back first (`K weekly in 4d 21h`, lit until then). Like Power Mode it
+  has nothing to toggle — the whole pill opens its `ai_usage` pane: every window of every
+  account with used and left, counts where the vendor reports them, and
+  both reset times (`qsPane ai_usage`). Hidden until the first reading;
+  see [Config-AIUsage](../wiki/Config-AIUsage.md).
 - **Stats section** (optional, `quicksettings.show_stats`): cpu/ram/gpu/
   network graphs; the same stats can go on the panel
   (`quicksettings.stats_on_panel`).

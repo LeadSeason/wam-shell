@@ -741,17 +741,17 @@
 
 # [ai_usage] - AI subscription usage on the bar: a pill with one letter
 #              and one percentage per account (what is left of the limit
-#              it will hit first), a small popover, an "AI usage" card
-#              and pane in quick settings, and one row per reached limit
-#              in the notification center. When a weekly (or monthly)
+#              it will hit first), a small popover, an "AI usage" pill
+#              among the quick settings toggles with a details pane, and
+#              one row per reached limit in the notification center. When a weekly (or monthly)
 #              limit is reached the 5-hour limit is shown as paused: it
 #              cannot be consumed until the longer one resets.
 #              DISABLED by default: enabling it means the shell reads
 #              each CLI's own login and sends that token to that
 #              provider's usage endpoint. While disabled nothing is
 #              armed and no request is sent.
-# enabled - track usage at all; false also hides the pill, the card and
-#           the pane even when "ai_usage" sits in a [[panel]] list.
+# enabled - track usage at all; false also hides both pills and the
+#           pane even when "ai_usage" sits in a [[panel]] list.
 #           default false
 # providers - which accounts to track, by id. built in:
 #           "zai-coding-plan" (Z.AI GLM Coding Plan),

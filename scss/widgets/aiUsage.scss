@@ -2,16 +2,14 @@
 @use "../conf.scss" as s;
 @use "../ui.scss" as u;
 
-// AI subscription usage (lib/aiUsage): the pieces two surfaces share,
-// which is why they live in a sheet of their own rather than under
-// window.Bar or window#QSettings —
+// AI subscription usage (lib/aiUsage): the account line and the account
+// block, in a sheet of their own because neither belongs to a window —
 //
-//   .aiUsageLine    one account at a glance: the pill's popover AND the
-//                   quick settings card
-//   .aiUsageAccount one account in full: the quick settings pane
+//   .aiUsageLine    one account at a glance, under the panel pill
+//   .aiUsageAccount one account in full, in the quick settings pane
 //
-// The pill itself is in widgets/bar/bar.scss (it needs the bar's pill
-// mixins), and the card's header chrome in widgets/QSettings/.
+// The panel pill itself is in widgets/bar/bar.scss (it needs the bar's
+// pill mixins); the quick settings pill is a plain DropdownButton.
 
 // One account at a glance: name, meter and headline on a line, the
 // window that binds and its countdown under it
@@ -62,4 +60,81 @@
 }
 .aiUsageLine .aiUsageMeter {
     margin: 0 s.$padding-small;
+}
+
+// One account in full: the pane
+.aiUsageAccount {
+    // who, on what plan, how fresh, and the link out
+    .aiUsageAccountHead {
+        .aiUsageName {
+            font-weight: s.$weight-bold;
+        }
+    }
+    .aiUsagePlan {
+        @include u.subtitle;
+    }
+    .aiUsageUpdated {
+        @include u.subtitle;
+        // past two poll intervals: history, and it says so
+        &.stale {
+            color: t.$yellow;
+        }
+    }
+
+    .aiUsageRows {
+        padding: s.$padding-small 0;
+    }
+
+    // a window: label and usage, the meter, counts and when it resets
+    .aiUsageWindowLabel {
+        font-weight: s.$weight-medium;
+    }
+    .aiUsageWindowUsage,
+    .aiUsageWindowCounts,
+    .aiUsageWindowReset {
+        @include u.subtitle;
+    }
+    .aiUsageWindowReset {
+        font-variant-numeric: tabular-nums;
+    }
+    .aiUsageWindowNote {
+        @include u.subtitle;
+        font-style: italic;
+    }
+    .aiUsageRow {
+        &.warn .aiUsageWindowUsage {
+            color: t.$yellow;
+        }
+        &.critical .aiUsageWindowUsage,
+        &.exhausted .aiUsageWindowUsage {
+            color: t.$red;
+        }
+        // "limit reached": the meter is the row's one loud element, and
+        // the note under it is not whispered
+        &.exhausted {
+            .aiUsageWindowLabel,
+            .aiUsageWindowNote {
+                color: t.$red;
+                font-weight: s.$weight-bold;
+            }
+        }
+        // paused by a longer limit: still real, no longer usable, so it
+        // recedes — the binding row above it is the one to read
+        &.paused {
+            opacity: s.$quiet-opacity;
+
+            .aiUsageWindowNote {
+                opacity: 1;
+            }
+        }
+    }
+
+    // what is wrong with the account: the vendor's message and the fix
+    .aiUsageProblem {
+        @include u.subtitle;
+
+        &.fatal {
+            color: t.$red;
+        }
+    }
 }

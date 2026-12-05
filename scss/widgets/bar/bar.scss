@@ -288,8 +288,7 @@ window.Bar {
         popover {
             .aiUsagePopover {
                 padding: s.$popup-padding;
-                // the account lines themselves are widgets/aiUsage.scss,
-                // shared with the quick settings card
+                // the account lines themselves are widgets/aiUsage.scss
                 min-width: s.$popup-padding * 2 + 320px;
             }
 

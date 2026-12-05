@@ -53,8 +53,10 @@ import {
 } from "../src/lib/aiUsage/format"
 import {
     accountTooltip,
+    detailHead,
     segment,
     summary,
+    tile,
     tooltip,
     toneClass,
     windowView,
@@ -170,6 +172,10 @@ const GO_REPLY = {
         weekly: { status: "ok", percent: 25, resetsAt: "2026-12-14T00:00:00.396Z" },
         monthly: { status: "rate-limited", percent: 100, resetsAt: null },
     },
+}
+
+const check = (cond: boolean, message: string) => {
+    if (!cond) throw new Error(message)
 }
 
 const collect = () => {
@@ -1067,7 +1073,8 @@ test("aiUsage nextResetMs: the earliest future reset", () => {
 // -------------------------------------------------------------- format
 
 const local = (y: number, m: number, d: number, h = 10) => tz.atMs(y, m, d, h, 0)
-const H = 3_600_000
+const MINUTE = 60_000
+const H = 60 * MINUTE
 const D = 24 * H
 
 test("aiUsage formatUntil and formatCountdown", () => {
@@ -1372,4 +1379,188 @@ test("aiUsage view: hover text, every window with clock times", () => {
     ])
     eq(accountTooltip(countOnly, FETCHED), "A\n  Tools (monthly): 10 / 60 left · resets " + soon)
     eq(tooltip([a, account([], { id: "b", name: "B", tag: "B" })], FETCHED).split("\n\n").length, 2)
+})
+
+test("aiUsage view: the pane's account heading", () => {
+    eq(detailHead(account([], { name: "GLM Coding Plan", plan: "max" }), FETCHED + 2 * 60_000, 5), {
+        name: "GLM Coding Plan",
+        plan: "max",
+        updated: "Updated 2m ago",
+        stale: false,
+    })
+    eq(
+        detailHead(account([]), FETCHED + 3 * H, 5).updated,
+        "Updated 3h ago — retrying",
+        "past two poll intervals the reading says it is old",
+    )
+    eq(
+        detailHead(account([], { fetchedAt: 0 }), FETCHED, 5).updated,
+        "Waiting for the first reading",
+    )
+})
+
+test("aiUsage view: the quick settings pill — what can still be used", () => {
+    // the default popup width gives a pill's subtitle 18 characters
+    const fits = (v: { subtitle: string }) =>
+        check(v.subtitle.length <= 18, `subtitle too long for the pill: "${v.subtitle}"`)
+    const g = account([win({ remainingPct: 71 })], { id: "g", name: "GLM Coding Plan", tag: "G" })
+    const k = account(
+        [
+            win({ remainingPct: 100 }),
+            weekly({
+                usedPct: 100,
+                remainingPct: 0,
+                exhausted: true,
+                resetsAt: FETCHED + (4 * 24 + 21) * H,
+            }),
+        ],
+        { id: "k", name: "Kimi for Coding", tag: "K" },
+    )
+    const o = account([], {
+        id: "o",
+        name: "OpenCode Go",
+        tag: "O",
+        problem: { text: "This API key has expired.", fatal: true },
+    })
+
+    // a usable account outranks a reached limit elsewhere: what is left
+    // of the one that can still be used, and the pill is not lit
+    const mixed = tile([g, k, o], FETCHED)
+    eq(mixed, {
+        subtitle: "G 71% · 5-hour",
+        active: false,
+        tooltip: tooltip([g, k, o], FETCHED),
+    })
+    fits(mixed)
+
+    // several usable: the one with the least left, the next to run out —
+    // whatever order they arrive in; a tie keeps the first
+    const o2 = account([win({ remainingPct: 55 })], { id: "o", tag: "O" })
+    eq(tile([g, o2], FETCHED).subtitle, "O 55% · 5-hour")
+    eq(tile([o2, g], FETCHED).subtitle, "O 55% · 5-hour")
+    eq(
+        tile([g, account([win({ remainingPct: 71 })], { id: "o", tag: "O" })], FETCHED).subtitle,
+        "G 71% · 5-hour",
+    )
+    // a rejected key is not a usable account, and does not hide one that is
+    eq(tile([o, g], FETCHED).subtitle, "G 71% · 5-hour")
+    // the window named is the one that binds for that account
+    const weeklyLow = account([win({ remainingPct: 61 }), weekly({ remainingPct: 57 })], {
+        tag: "G",
+    })
+    eq(tile([weeklyLow], FETCHED).subtitle, "G 57% · weekly")
+    eq(
+        tile([account([win({ remainingPct: 100 })], { tag: "G" })], FETCHED).subtitle,
+        "G 100% · 5-hour",
+    )
+
+    // every account has reached its limit: the one that comes back first,
+    // with the time until it does — and the pill is lit
+    const gToo = account(
+        [
+            monthly({
+                usedPct: 100,
+                remainingPct: 0,
+                exhausted: true,
+                resetsAt: FETCHED + 9 * 24 * H,
+            }),
+        ],
+        { id: "g", tag: "G" },
+    )
+    const all = tile([gToo, k, o], FETCHED)
+    eq(all, {
+        subtitle: "K weekly in 4d 21h",
+        active: true,
+        tooltip: tooltip([gToo, k, o], FETCHED),
+    })
+    fits(all)
+    // the reached 5-hour window under a reached weekly one is not what
+    // "comes back first" means: the weekly one is what blocks the account
+    eq(tile([k], FETCHED).subtitle, "K weekly in 4d 21h")
+    // no usable account and nothing reading either: only rejected keys
+    const second = account([], { id: "p", tag: "P", problem: { text: "x", fatal: true } })
+    eq(tile([o, second], FETCHED).subtitle, "O P: login issues")
+    eq(tile([o], FETCHED).subtitle, "O · login issue")
+
+    // the countdown is as precise as fits, and coarsens before it truncates
+    const reachedAt = (ms: number, kind: (over: Partial<UsageWindow>) => UsageWindow = weekly) =>
+        account(
+            [kind({ usedPct: 100, remainingPct: 0, exhausted: true, resetsAt: FETCHED + ms })],
+            { id: "k", tag: "K" },
+        )
+    eq(tile([reachedAt(H + 12 * MINUTE)], FETCHED).subtitle, "K weekly in 1h 12m")
+    eq(
+        tile([reachedAt(23 * H + 59 * MINUTE)], FETCHED).subtitle,
+        "K weekly in 23h",
+        "under a day: whole hours once the minutes would not fit",
+    )
+    eq(
+        tile([reachedAt(23 * H + 59 * MINUTE, monthly)], FETCHED).subtitle,
+        "K monthly in 23h",
+        "the longer name leaves the minutes no room either",
+    )
+    eq(
+        tile([reachedAt((29 * 24 + 23) * H, monthly)], FETCHED).subtitle,
+        "K monthly in 29d",
+        "a day or more: whole days once the hours would not fit",
+    )
+    eq(tile([reachedAt(30_000)], FETCHED).subtitle, "K weekly in 1m", "never 'now'")
+    eq(tile([reachedAt(12 * MINUTE)], FETCHED).subtitle, "K weekly in 12m")
+    // an unknown reset time
+    eq(
+        tile(
+            [
+                account(
+                    [weekly({ usedPct: 100, remainingPct: 0, exhausted: true, resetsAt: null })],
+                    { id: "k", tag: "K" },
+                ),
+            ],
+            FETCHED,
+        ).subtitle,
+        "K weekly reached",
+    )
+    // the soonest reset wins, unknown last
+    const late = reachedAt(6 * 24 * H)
+    const soon = reachedAt(22 * MINUTE, win)
+    const unknown = account(
+        [win({ usedPct: 100, remainingPct: 0, exhausted: true, resetsAt: null })],
+        { id: "u", tag: "U" },
+    )
+    eq(tile([unknown, late, soon], FETCHED).subtitle, "K 5-hour in 22m")
+
+    // a narrower pill, or a longer tag: the time survives, the name goes
+    eq(tile([k], FETCHED, 12).subtitle, "K in 4d 21h")
+    eq(tile([k], FETCHED, 8).subtitle, "K in 4d")
+    eq(
+        tile(
+            [
+                account(
+                    [
+                        weekly({
+                            usedPct: 100,
+                            remainingPct: 0,
+                            exhausted: true,
+                            resetsAt: FETCHED + 23 * H + 59 * MINUTE,
+                        }),
+                    ],
+                    {
+                        id: "gw",
+                        tag: "GW",
+                    },
+                ),
+            ],
+            FETCHED,
+        ).subtitle,
+        "GW weekly in 23h",
+        "a two-letter tag: coarsened to fit",
+    )
+    for (const max of [10, 12, 18]) check(tile([k], FETCHED, max).subtitle.length <= max, `${max}`)
+
+    // nothing to read at all
+    eq(tile([], FETCHED).subtitle, "No limits reported")
+    eq(
+        tile([account([tools({ remainingPct: null, usedPct: null, remaining: 5 })])], FETCHED)
+            .subtitle,
+        "No limits reported",
+    )
 })

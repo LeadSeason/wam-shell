@@ -3,14 +3,14 @@
 Remaining allowance of your AI coding subscriptions: the 5-hour limit,
 the weekly limit, how much is used, how much is left and when each one
 resets. On the bar as a pill with one letter and one percentage per
-account, in quick settings as a card and a pane, and in the notification
-center as one row per reached limit.
+account, in quick settings as a pill with a details pane behind it, and
+in the notification center as one row per reached limit.
 
 Section: `[ai_usage]`. Off by default.
 
 | Key                | Type                                          | Default | What it does                                                                                                                                                                          |
 | ------------------ | --------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`          | bool                                          | `false` | Track usage at all. While `false` nothing is armed and no request is sent, and the pill, the card and the pane stay hidden — even when `ai_usage` sits in a `[[panel]]` list          |
+| `enabled`          | bool                                          | `false` | Track usage at all. While `false` nothing is armed and no request is sent, and both pills and the pane stay hidden — even when `ai_usage` sits in a `[[panel]]` list                  |
 | `providers`        | list of strings                               | `[]`    | Which accounts to track, by id (see below). Empty = every built-in and `[[ai_usage.provider]]` account that has a login. An account without a login is simply not shown               |
 | `poll_minutes`     | int (minutes)                                 | `5`     | Time between reads; clamped to 1 or more. A window's own reset time also triggers a read, so a reached limit lifts on time. A `429` is honoured for as long as its `Retry-After` says |
 | `warn_percent`     | int (percent)                                 | `30`    | Remaining percentage at or below which a window turns yellow                                                                                                                          |
@@ -28,11 +28,16 @@ Section: `[ai_usage]`. Off by default.
   place, so the 5-hour window is shown as _paused — weekly limit in
   effect_ instead of the free allowance it reports. The same goes for a
   monthly limit over both.
-- **Detail rises with the surface.** The pill's popover and the
-  quick settings card show, per account, the window that binds right now
-  and when it comes back; the pane (`qsPane ai_usage`) lists every
-  window with used, left, counts where the vendor reports them, and the
-  reset time both as a countdown and as a clock time.
+- **Detail rises with the surface.** The pill's popover shows, per
+  account, the window that binds right now and when it comes back. The
+  **AI usage** pill among the quick settings toggles answers _"what can
+  I still use?"_: what is left of an account that has not reached its
+  limit — with several, the one with the least left (`G 71% · 5-hour`) —
+  and once every account has reached a limit, which one comes back first
+  (`K weekly in 4d 21h`), lit until it does. Its chevron opens the pane
+  (`qsPane ai_usage`), which lists every window with used, left, counts
+  where the vendor reports them, and the reset time both as a countdown
+  and as a clock time.
 - **The notification center** lists each reached limit as a row until it
   resets; clicking it opens the provider's usage page.
 

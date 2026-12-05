@@ -4,6 +4,9 @@ import {
     formatClock,
     formatCountdown,
     formatReset,
+    formatUntil,
+    formatUpdated,
+    isStale,
     pctRemaining,
     usageLine,
 } from "./format"
@@ -13,11 +16,14 @@ import type { AccountUsage, UsageWindow } from "./types"
 // role widgets/notifications/rowData.ts plays for the banner and the
 // center. Detail rises with the surface:
 //
-//   segment   the panel pill: one letter, one percentage
-//   summary   the popover and the quick settings card: name, meter,
-//             the window that binds right now, when it comes back
-//   window    the pane: every window with used, left, counts, both
-//             reset times
+//   segment   the panel pill: one letter, one percentage per account
+//   summary   its popover: per account, a name, a meter, the window
+//             that binds right now, when it comes back
+//   tile      the quick settings pill: every account reduced to the
+//             one line a pill's subtitle has room for — what can still
+//             be used, or what comes back first
+//   window    the details pane: every window with used, left, counts,
+//             both reset times
 //   tooltip   the hover text: every window, clock times only
 //
 // so a wording change is a test away from every surface at once.
@@ -101,6 +107,28 @@ export function summary(
     }
 }
 
+export interface DetailHead {
+    name: string
+    plan: string | null
+    /** "Updated 2m ago" — and "— retrying" once the reading is too old to trust as live */
+    updated: string
+    stale: boolean
+}
+
+/** an account's heading in the pane: who, on what plan, and how fresh the numbers are */
+export function detailHead(a: AccountUsage, nowMs: number, pollMinutes: number): DetailHead {
+    const stale = isStale(a.fetchedAt, nowMs, pollMinutes)
+    return {
+        name: a.name,
+        plan: a.plan,
+        stale,
+        updated:
+            a.fetchedAt > 0
+                ? `Updated ${formatUpdated(a.fetchedAt, nowMs)}${stale ? " — retrying" : ""}`
+                : "Waiting for the first reading",
+    }
+}
+
 export interface WindowView {
     id: string
     label: string
@@ -170,4 +198,126 @@ export function accountTooltip(a: AccountUsage, nowMs: number): string {
 /** the pill's hover text: every account, separated by a blank line */
 export function tooltip(accounts: AccountUsage[], nowMs: number): string {
     return accounts.map(a => accountTooltip(a, nowMs)).join("\n\n")
+}
+
+// "5-hour", "weekly": the first word of a window's label, which every
+// shipped preset writes as its length — all a pill's subtitle has room
+// for beside a tag
+function shortKind(label: string): string {
+    return label.trim().split(/\s+/)[0].toLowerCase()
+}
+
+/** what a quick settings pill's subtitle has room for at the default popup width */
+export const PILL_MAX_CHARS = 18
+
+export interface TileView {
+    /**
+     * One line for a quick settings pill's subtitle (18 characters at
+     * the default popup width): "G 71% · 5-hour" while an account can
+     * still be used, "K weekly in 4d 21h" once every one has reached a
+     * limit, "O · login issue" when the only accounts are broken ones
+     */
+    subtitle: string
+    /**
+     * every account has reached its limit: nothing is usable until the
+     * first one resets, and the pill is lit — the way a running sleep
+     * timer lights its own
+     */
+    active: boolean
+    /** every window of every account, for the hover */
+    tooltip: string
+}
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+/**
+ * How long until a limit lifts, in the most precise form that fits
+ * `room` characters. A day or more coarsens to whole days, less than a
+ * day to whole hours ("4d 21h" → "4d", "23h 59m" → "23h"). Never "now":
+ * a limit seconds from lifting reads as about to, not as if it already had.
+ */
+function countdown(resetsAt: number, nowMs: number, room: number): string {
+    const ms = Math.max(0, resetsAt - nowMs)
+    const hours = Math.floor(ms / HOUR)
+    const coarse = ms >= DAY ? `${Math.floor(hours / 24)}d` : `${hours}h`
+    const candidates = [ms < MINUTE ? "1m" : formatUntil(ms), coarse]
+    return candidates.find(text => text.length <= room) ?? coarse
+}
+
+/** null sorts last: an unknown reset time is never "the soonest" */
+function recoversFirst(a: number | null, b: number | null): number {
+    if (a === b) return 0
+    if (a === null) return 1
+    if (b === null) return -1
+    return a - b
+}
+
+/**
+ * Every account reduced to the one line a quick settings pill has room
+ * for, answering "what can I still use?":
+ *
+ * 1. an account that has NOT reached its limit — among several, the one
+ *    with the least left, the next to run out — and how much is left of
+ *    it: "G 71% · 5-hour"
+ * 2. once every account has reached a limit, the one that comes back
+ *    first, and when: "K weekly in 4d 21h"
+ * 3. failing both (nothing but rejected keys): "O · login issue"
+ *
+ * A reached limit elsewhere does not take the line: with one account
+ * blocked and another usable, the pill shows the usable one.
+ */
+export function tile(
+    accounts: AccountUsage[],
+    nowMs: number,
+    maxChars: number = PILL_MAX_CHARS,
+): TileView {
+    const tip = tooltip(accounts, nowMs)
+    const bindings = accounts
+        .map(a => ({ a, b: bindingWindow(a, nowMs) }))
+        .filter((x): x is { a: AccountUsage; b: UsageWindow } => x.b !== null)
+
+    const usable = bindings
+        .filter(x => !x.b.exhausted && x.b.remainingPct !== null)
+        .sort((x, y) => x.b.remainingPct! - y.b.remainingPct!)[0]
+    if (usable)
+        return {
+            subtitle: `${usable.a.tag} ${pctRemaining(usable.b.remainingPct!)} · ${shortKind(usable.b.label)}`,
+            active: false,
+            tooltip: tip,
+        }
+
+    const first = bindings
+        .filter(x => x.b.exhausted)
+        .sort((x, y) => recoversFirst(x.b.resetsAt, y.b.resetsAt))[0]
+    if (first) {
+        const tag = first.a.tag
+        const kind = shortKind(first.b.label)
+        const lead = `${tag} ${kind} in `
+        const lines =
+            first.b.resetsAt === null
+                ? [`${tag} ${kind} reached`]
+                : [
+                      lead + countdown(first.b.resetsAt, nowMs, maxChars - lead.length),
+                      // a pill too narrow for the window's name keeps the time
+                      `${tag} in ${countdown(first.b.resetsAt, nowMs, maxChars - `${tag} in `.length)}`,
+                  ]
+        return {
+            subtitle: lines.find(line => line.length <= maxChars) ?? lines[lines.length - 1],
+            active: true,
+            tooltip: tip,
+        }
+    }
+
+    const broken = accounts.filter(a => a.problem?.fatal)
+    if (broken.length === 1)
+        return { subtitle: `${broken[0].tag} · login issue`, active: false, tooltip: tip }
+    if (broken.length > 1)
+        return {
+            subtitle: `${broken.map(a => a.tag).join(" ")}: login issues`,
+            active: false,
+            tooltip: tip,
+        }
+    return { subtitle: "No limits reported", active: false, tooltip: tip }
 }

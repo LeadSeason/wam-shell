@@ -310,3 +310,16 @@ the same way — the loop that otherwise ends with `remove` in
 `bluetoothctl`. The first failure only gets remembered, never acted on:
 forgetting a device is destructive, and one bad attempt is usually just a
 device that was not ready. Pairing successfully clears the count.
+
+## AI usage
+
+With [[AI usage|Config-AIUsage]] switched on (`[ai_usage] enabled =
+true`) the toggle grid gains an **AI usage** pill, after Keep Awake. It
+answers "what can I still use?": what is left of an account that has not
+reached its limit, the one with the least left (`G 71% · 5-hour`) — and
+once every account has reached a limit, which one comes back first
+(`K weekly in 4d 21h`), lit until then. Like Power Mode it has nothing
+to toggle: the whole pill opens its `ai_usage` pane (`qsPane ai_usage`)
+with every window, used and left, counts where the vendor reports them,
+and both reset times. Both hide until the first reading, and neither
+exists while the feature is off.

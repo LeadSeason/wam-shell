@@ -12,6 +12,7 @@
 @use "QSettings/media";
 @use "QSettings/panes";
 @use "QSettings/devices";
+@use "QSettings/ai-usage";
 
 // Two controls that exist before they can do anything: the brightness
 // undo before a value has been recorded, the seek-revert before a drag

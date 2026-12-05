@@ -6,8 +6,7 @@ import { accountTooltip, summary, toneClass } from "../../lib/aiUsage/view"
 import type { AccountUsage } from "../../lib/aiUsage/types"
 
 /**
- * One account at a glance — the density of the pill's popover and of
- * the quick settings card:
+ * One account at a glance — the density of the panel pill's popover:
  *
  *     GLM Coding Plan            ▓▓▓▓▓▓▓░░░   34% left
  *     5-hour limit · in 2h 37m

@@ -155,7 +155,8 @@ function tagOf(recipe: ProviderRecipe): string {
     return recipe.tag?.trim() || recipe.name.trim().charAt(0).toUpperCase()
 }
 
-function dashboardOf(id: string): string | undefined {
+/** the provider's usage page, for the center's row and the pane's link; undefined when the recipe names none */
+export function dashboard(id: string): string | undefined {
     return byId.get(id)?.recipe.dashboard
 }
 
@@ -415,11 +416,11 @@ function rowItem(a: AccountUsage, w: UsageWindow, id: string, nowMs: number): Pr
                 ? "No reset time reported"
                 : `Resets ${formatClock(w.resetsAt, nowMs)} (${formatCountdown(w.resetsAt, nowMs)})`,
         iconName: ICON,
-        url: dashboardOf(a.id) ?? "",
+        url: dashboard(a.id) ?? "",
         hide: () => sessionHide.hide(id),
         dismiss: () => sessionHide.hide(id),
         activate: () => {
-            const url = dashboardOf(a.id)
+            const url = dashboard(a.id)
             if (url) openUrl(url, LOG_TAG)
         },
     }
