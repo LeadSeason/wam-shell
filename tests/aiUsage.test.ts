@@ -1275,18 +1275,37 @@ test("aiUsage view: the summary line", () => {
         {
             tone: "error",
             name: "A",
-            headline: "No login found for A",
-            detail: "Run it",
+            headline: "Error",
+            detail: "No login found for A — Run it",
             fill: 0,
         },
+    )
+    // a problem without a known fix: the message alone, no dangling dash
+    eq(
+        summary(
+            account([], { problem: { text: "Key rejected (HTTP 401)", fatal: true } }),
+            FETCHED,
+            30,
+            10,
+        ).detail,
+        "Key rejected (HTTP 401)",
     )
     eq(summary(account([]), FETCHED, 30, 10), {
         tone: "unknown",
         name: "A",
-        headline: "No limits reported",
-        detail: "",
+        headline: "–",
+        detail: "No limits reported",
         fill: 0,
     })
+    eq(
+        summary(
+            account([], { problem: { text: "No limits found in the reply", fatal: false } }),
+            FETCHED,
+            30,
+            10,
+        ).detail,
+        "No limits found in the reply",
+    )
     eq(
         summary(account([win({ resetsAt: null })]), FETCHED, 30, 10).detail,
         "5-hour limit · no reset time",

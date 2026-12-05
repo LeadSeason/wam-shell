@@ -72,12 +72,14 @@ export function summary(
     warnPercent: number,
     criticalPercent: number,
 ): SummaryView {
+    // short on the right, the explanation on the line under: a vendor's
+    // message is a sentence, and it belongs where it can wrap
     if (a.problem?.fatal)
         return {
             tone: "error",
             name: a.name,
-            headline: a.problem.text,
-            detail: a.problem.hint ?? "",
+            headline: "Error",
+            detail: a.problem.hint ? `${a.problem.text} — ${a.problem.hint}` : a.problem.text,
             fill: 0,
         }
     const b = bindingWindow(a, nowMs)
@@ -85,8 +87,8 @@ export function summary(
         return {
             tone: "unknown",
             name: a.name,
-            headline: "No limits reported",
-            detail: a.problem?.text ?? "",
+            headline: "–",
+            detail: a.problem?.text ?? "No limits reported",
             fill: 0,
         }
     const countdown = b.resetsAt === null ? "no reset time" : formatCountdown(b.resetsAt, nowMs)

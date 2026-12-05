@@ -15,6 +15,7 @@
 @use "widgets/textInput.scss";
 @use "widgets/mediaPopup.scss";
 @use "widgets/harvestPopup.scss";
+@use "widgets/aiUsage.scss";
 
 // user overrides always win (gitignored, created if missing)
 @use "user.scss";
@@ -52,6 +53,8 @@ button.calDay label,
 .gcalMeta,
 .percentEntry,
 .batteryPercent,
+.aiUsageValue,
+.aiUsageHeadline,
 .time,
 .count,
 .Badge {

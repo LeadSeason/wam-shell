@@ -151,9 +151,9 @@ relative-arc dots (no strokes). The brand mark is a dense multi-dot
 mesh — every simplification kept aliasing into moiré at 16px, while the
 three-node triangle is the shape the mark itself abstracts from.
 
-`ai-usage-symbolic.svg` (the AI usage pill, its quick settings card and
-the notification center's provider filter, `actions/`) is an original
-drawing too: a pie with one slice pulled out — a quota, and the share of
+`ai-usage-symbolic.svg` (the notification center's AI usage provider —
+its filter icon in the header and its rows; the panel pill carries no
+icon, `actions/`) is an original drawing too: a pie with one slice pulled out — a quota, and the share of
 it gone. Adwaita has no name for an allowance, and the near misses all
 say something else: `speedometer-symbolic` is already the power pane's
 gauge, and the `battery-*` family is UPower's. The slice is a quarter

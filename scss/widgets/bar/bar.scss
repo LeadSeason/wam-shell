@@ -244,6 +244,69 @@ window.Bar {
         }
     }
 
+    // AI subscription usage pill (lib/aiUsage): one letter and one
+    // percentage per account, the percentage being what is left of the
+    // limit that account will hit first. Framed like the other popover
+    // pills (.media, .harvest, .prayerTimes) and set small, like the
+    // stats: it is read in passing, and carries no more than a tag and
+    // a number on purpose
+    .aiUsage {
+        @include u.button-framed;
+        margin: s.$padding-small s.$padding;
+        font-size: s.$font-small;
+
+        // the tag names the account and stays neutral; the state is the
+        // number's to carry, so a yellow "K" never reads as a warning
+        // about the letter
+        .aiUsageTag {
+            color: t.$subtext0;
+        }
+        .aiUsageValue {
+            font-weight: s.$weight-medium;
+        }
+        .aiUsageSegment {
+            &.warn .aiUsageValue {
+                color: t.$yellow;
+            }
+            &.critical .aiUsageValue,
+            &.exhausted .aiUsageValue {
+                color: t.$red;
+            }
+            // the one number on the bar that means "stop": a reached
+            // limit gets the weight to match (sysStats' critical readouts
+            // are bold for the same reason)
+            &.exhausted .aiUsageValue {
+                font-weight: s.$weight-bold;
+            }
+            // a rejected key is not the quota's state — red, but dim
+            &.error .aiUsageValue {
+                color: t.$red;
+                opacity: s.$quiet-opacity;
+            }
+        }
+
+        popover {
+            .aiUsagePopover {
+                padding: s.$popup-padding;
+                // the account lines themselves are widgets/aiUsage.scss,
+                // shared with the quick settings card
+                min-width: s.$popup-padding * 2 + 320px;
+            }
+
+            .aiUsageFooter {
+                margin-top: s.$padding-small;
+
+                label {
+                    @include u.subtitle;
+                }
+                button {
+                    @include u.button-quiet(s.$btn-padding-icon);
+                    margin: 0;
+                }
+            }
+        }
+    }
+
     // gap between panel widgets; GTK css has no box spacing, so margins
     > centerbox > box > *:not(:last-child) {
         margin-right: s.$bar-widget-spacing;
@@ -253,7 +316,7 @@ window.Bar {
     // classes: .osIcon, workspaces, clock button, .sysStats, .netStats, .sleepTimer,
     // .trayItem, .QSettings, .keyboardLayout, .swayNC, .media, .harvest, .brightness,
     // .windowTitle, .batteryPercent, .recordingDot, .tailscaleIndicator, .prayerTimes,
-    // .cameraDot, .micLive
+    // .aiUsage, .cameraDot, .micLive
 
     // the panel's plain widgets: no frame until the pointer arrives
     clock button,

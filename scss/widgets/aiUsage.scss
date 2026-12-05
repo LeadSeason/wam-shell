@@ -1,0 +1,65 @@
+@use "active-theme" as t;
+@use "../conf.scss" as s;
+@use "../ui.scss" as u;
+
+// AI subscription usage (lib/aiUsage): the pieces two surfaces share,
+// which is why they live in a sheet of their own rather than under
+// window.Bar or window#QSettings —
+//
+//   .aiUsageLine    one account at a glance: the pill's popover AND the
+//                   quick settings card
+//   .aiUsageAccount one account in full: the quick settings pane
+//
+// The pill itself is in widgets/bar/bar.scss (it needs the bar's pill
+// mixins), and the card's header chrome in widgets/QSettings/.
+
+// One account at a glance: name, meter and headline on a line, the
+// window that binds and its countdown under it
+.aiUsageLine {
+    .aiUsageName {
+        font-weight: s.$weight-medium;
+    }
+    .aiUsageHeadline {
+        font-weight: s.$weight-bold;
+    }
+    .aiUsageDetail {
+        @include u.subtitle;
+    }
+    &.warn .aiUsageHeadline {
+        color: t.$yellow;
+    }
+    &.critical .aiUsageHeadline,
+    &.exhausted .aiUsageHeadline,
+    &.error .aiUsageHeadline {
+        color: t.$red;
+    }
+}
+
+// The meters: what is LEFT, so a full bar is good news, and they take
+// their line's colour. Fixed width in the at-a-glance line (a LevelBar
+// expands by default, and three of them stretched a popover out past the
+// screen); full width in the pane, where there is room to read them.
+.aiUsageMeter {
+    @include u.meter;
+    min-width: s.$icon * 4;
+
+    &.warn block.filled {
+        background-color: t.$yellow;
+    }
+    &.critical block.filled,
+    &.exhausted block.filled,
+    &.error block.filled {
+        background-color: t.$red;
+    }
+    // no reading to draw: not "empty", merely unknown
+    &.unknown block.filled {
+        background-color: t.$surface1;
+    }
+    // paused by a longer limit: dim, like the note that explains it
+    &.paused block.filled {
+        background-color: t.$surface1;
+    }
+}
+.aiUsageLine .aiUsageMeter {
+    margin: 0 s.$padding-small;
+}

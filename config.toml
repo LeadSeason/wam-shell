@@ -141,7 +141,7 @@
 # left/center/right - widget lists. available widgets:
 #                osicon, workspaces, clock, stats, tray, quicksettings,
 #                language, notifications, media, sleeptimer, harvest,
-#                windowtitle
+#                windowtitle, netstats, prayertimes, ai_usage
 #                windowtitle shows the focused window's app icon and
 #                title (hyprland, sway and i3).
 #                The lists are authoritative: a listed widget always

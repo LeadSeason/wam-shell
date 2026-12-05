@@ -910,6 +910,7 @@ const PANEL_WIDGETS = [
     "windowtitle",
     "netstats",
     "prayertimes",
+    "ai_usage",
 ]
 
 function getPanelsConfig(): PanelConfig[] {
