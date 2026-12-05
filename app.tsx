@@ -35,6 +35,7 @@ import { init as initGitHub } from "./src/lib/github"
 import { init as initYouTube } from "./src/lib/youtube"
 import { init as initTodoist } from "./src/lib/todoist"
 import { init as initProtonmail } from "./src/lib/protonmail"
+import { init as initAiUsage } from "./src/lib/aiUsage"
 import { forceExitStreamedChildren } from "./src/lib/streamLines"
 import { applyQSettingsNoAnim } from "./src/lib/osd"
 import { connect, disconnect } from "./src/lib/metrics"
@@ -96,6 +97,8 @@ function main() {
     initYouTube()
     initTodoist()
     initProtonmail()
+    // arms nothing unless [ai_usage] enabled = true
+    initAiUsage()
 
     // no_anim on the quick settings layer: kills the compositor's
     // fade-out replay of the collapsed media card (the close ghost) —

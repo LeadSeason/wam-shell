@@ -7,6 +7,8 @@ import { readFile } from "ags/file"
 import { isFile } from "./lib/utils"
 import { hyprlandIpcProblem } from "./lib/hyprlandIpc"
 import { createReader, numberList } from "./lib/configSchema"
+import { readProviderRecipes } from "./lib/aiUsage/recipe"
+import type { ProviderRecipe } from "./lib/aiUsage/types"
 import type { TimeFormat } from "./lib/timerInput"
 
 // scss/theme/script paths resolve against the repo root. Launching from
@@ -374,6 +376,41 @@ function getPrayerTimesConfig() {
         // legacy non-[[panel]] bar layout only; panel lists name the
         // widget directly ("prayertimes")
         onPanel: r.bool("on_panel", false),
+    }
+}
+
+// AI subscription usage on the panel (lib/aiUsage). sectionOnly
+// section-wide, like the service sections: `enabled`, `on_panel`,
+// `notify` and `poll_minutes` are all names other sections claim.
+function getAiUsageConfig() {
+    const r = createReader(configData, "ai_usage", { sectionOnly: true })
+    let warnPercent = r.num("warn_percent", 30, { min: 0, max: 100 })
+    let criticalPercent = r.num("critical_percent", 10, { min: 0, max: 100 })
+    if (criticalPercent >= warnPercent) {
+        console.error(
+            `Config "ai_usage.critical_percent" must be below "warn_percent", got ${criticalPercent} and ${warnPercent}; using the defaults (10 and 30)`,
+        )
+        warnPercent = 30
+        criticalPercent = 10
+    }
+    return {
+        // OFF by default, like prayer_times: enabling it means the shell
+        // reads each CLI's own login file and sends that token to its
+        // usage endpoint — a thing the user opts into
+        enabled: r.bool("enabled", false),
+        // recipe ids to track; empty = every preset and [[ai_usage.provider]] block that has a login
+        providers: r.strList("providers", []),
+        // floor: the usage endpoints rate-limit (Anthropic's answers 429)
+        pollMinutes: r.num("poll_minutes", 5, { positive: true, floor: 1 }),
+        warnPercent,
+        criticalPercent,
+        // banners on limit transitions. NOT notifications.popup_providers:
+        // these are state changes, not feed arrivals — the same way
+        // prayer_times.notify and calendar.reminders work
+        notify: r.oneOf("notify", ["off", "reached", "reached_and_reset"] as const, "off"),
+        // legacy non-[[panel]] bar layout only; panel lists name the
+        // widget directly ("ai_usage")
+        onPanel: r.bool("on_panel", true),
     }
 }
 
@@ -1007,6 +1044,12 @@ export default class Config {
     static sleepTimer = getSleepTimerConfig()
     static netstats = getNetstatsConfig()
     static prayerTimes = getPrayerTimesConfig()
+    static aiUsage = getAiUsageConfig()
+    /** the user's [[ai_usage.provider]] blocks, validated; a bad block is reported at import and dropped */
+    static aiUsageProviders: ProviderRecipe[] = readProviderRecipes(
+        configData.ai_usage?.provider,
+        message => console.error(message),
+    )
     static harvest = getHarvestConfig()
     static calendar = getCalendarConfig()
     static github = getGitHubConfig()

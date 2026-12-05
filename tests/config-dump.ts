@@ -33,6 +33,8 @@ const dump = {
     youtube: Config.youtube,
     todoist: Config.todoist,
     protonmail: Config.protonmail,
+    aiUsage: Config.aiUsage,
+    aiUsageProviders: Config.aiUsageProviders,
 }
 
 // must stay the last stdout line — config.test.ts parses it

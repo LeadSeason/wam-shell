@@ -14,7 +14,8 @@ volume the OSD shows and the same one the sleep timer restores.
 - **A panel**, per monitor or per `[[panel]]` config entry: workspaces,
   clock (with a Google Calendar popover), window title, system stats,
   tray, keyboard layout, media, a Harvest timer, a sleep-timer
-  countdown, and a quick-settings button. Configurable height, and it
+  countdown, what is left of your AI coding subscriptions, and a
+  quick-settings button. Configurable height, and it
   can float off the screen edge (`bar_floating`).
 - **A launcher** that is also a command palette and a clipboard
   history: applications by default, `>` for every shell command with its
@@ -32,9 +33,10 @@ volume the OSD shows and the same one the sleep timer restores.
   collecting there without interrupting again.
 - **Service integrations** that merge into the same notification center:
   GitHub notifications, Todoist due tasks, ProtonMail unread mail (via
-  Bridge's local IMAP), YouTube subscription uploads, and Google
-  Calendar. Each is one lib module behind a shared provider interface —
-  see [docs/Providers.md](docs/Providers.md).
+  Bridge's local IMAP), YouTube subscription uploads, Google
+  Calendar, and the AI subscription limits you have hit. Each is one lib
+  module behind a shared provider interface — see
+  [docs/Providers.md](docs/Providers.md).
 - **A sleep timer** that pauses playback, dims the screen, and survives
   a shell restart or crash — and its opposite, a keep-awake toggle that
   holds off the idle timeout and shows a cup on the bar while it does.

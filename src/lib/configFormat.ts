@@ -57,6 +57,11 @@ const SECTION_ONLY_SECTIONS = [
     "idle_inhibit",
     "netstats",
     "prayer_times",
+    "ai_usage",
+    // a [[ai_usage.provider]] block: its keys (id, name, url, auth) are
+    // the most generic names in the language, and none may ever be read
+    // from the top level
+    "ai_usage.provider",
     "calendar",
     "github",
     "todoist",
@@ -123,8 +128,10 @@ interface TemplateDoc {
 const BANNER_RE = /^#\s*═+\s*$/
 // a section mention NEEDS its brackets — `# [workspaces]` bare (a block
 // header) vs `# [workspaces] - prose`. Without the bracket requirement
-// every prose line starting with a word would name a section
-const MENTION_RE = /^#\s*(\[+)([a-z_][a-z0-9_]*)(\]+)(.*)$/
+// every prose line starting with a word would name a section. A name
+// may be dotted: `[[ai_usage.provider]]` is an array of tables nested
+// in a section
+const MENTION_RE = /^#\s*(\[+)([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*)(\]+)(.*)$/
 // `# position = "left"` — the commented example lines everything hinges
 // on. Exactly one space after the `#`: example lines sit at the margin,
 // wrapped doc prose does not (a continuation like
@@ -567,7 +574,12 @@ export function formatConfig(template: string, user: string): FormatResult {
     // tables whose header the body emitted uncommented: a preserved
     // block may not define them again
     const bodyDefines = new Set<string>()
-    let aotPlaced = false
+    // scopes whose instances were emitted. PER SCOPE: the template has a
+    // second [[panel]] example block, which a placed first block
+    // supersedes — but a single flag also "superseded" every LATER array
+    // section, and [[ai_usage.provider]] blocks were dropped whole from
+    // any config that also had panels
+    const aotPlaced = new Set<string>()
 
     const emitRaw = (prefix: string, raw: string) => {
         const lines = raw.split("\n")
@@ -603,7 +615,7 @@ export function formatConfig(template: string, user: string): FormatResult {
 
         if (seg.aot) {
             const instances = doc.aot.get(seg.scope ?? "") ?? []
-            if (instances.length === 0 || aotPlaced) {
+            if (instances.length === 0 || aotPlaced.has(seg.scope ?? "")) {
                 // no user tables: the examples ARE the documentation.
                 // Or: a later example block, already superseded
                 if (instances.length === 0) {
@@ -612,7 +624,7 @@ export function formatConfig(template: string, user: string): FormatResult {
                 }
                 continue
             }
-            aotPlaced = true
+            aotPlaced.add(seg.scope ?? "")
             for (const inst of instances) {
                 if (out.length && out[out.length - 1].trim() !== "") out.push("")
                 out.push(`[[${seg.scope}]]`)
@@ -738,7 +750,9 @@ export function formatConfig(template: string, user: string): FormatResult {
  * spellings fold into their section (the section spelling wins, as in
  * createReader's lookup); keys nothing reads are dropped — the
  * preserved block is free to relocate those. [[panel]] instances are
- * compared whole.
+ * compared whole — and so is every array of tables nested in a section
+ * ([[ai_usage.provider]]): the shell reads those, a format must not be
+ * able to lose one.
  */
 function readerVisible(
     doc: Record<string, unknown>,
@@ -767,7 +781,7 @@ function readerVisible(
                 // unknown keys of a known table are pruned: nothing
                 // reads them, and the body/preserved split relocates
                 // them freely
-                if (known && !known.has(k)) continue
+                if (known && !known.has(k) && !tpl.aotSections.has(`${key}.${k}`)) continue
                 row[k] = v
             }
             // a table left empty by that pruning is invisible to the
