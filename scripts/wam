@@ -1941,6 +1941,13 @@ cmd_doctor() {
             d_ok "$svc.env" "absent (that provider stays off)"
         fi
     done
+    # ai-usage.env is optional: the accounts are usually found through
+    # the CLIs' own logins (opencode auth login), so absence says nothing
+    if [[ -f "$cfg_dir/ai-usage.env" ]]; then
+        d_ok "ai-usage.env" "present"
+    else
+        d_ok "ai-usage.env" "absent (fine when the CLIs are logged in)"
+    fi
 
     printf '\n'
     if ((DOCTOR_FAILS > 0)); then

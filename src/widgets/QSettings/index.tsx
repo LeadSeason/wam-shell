@@ -28,6 +28,8 @@ import { BluetoothWidget, BtSwitch } from "./toggleSection/bluetooth"
 import { PowerProfilesWidget } from "./toggleSection/powerProfile"
 import { VpnPane, VpnSwitch } from "./toggleSection/vpnPane"
 import { backends as vpnBackends, firstActiveId, vpnPaneName } from "../../lib/vpn"
+import { AI_USAGE_PANE, AiUsagePane } from "./toggleSection/aiUsagePane"
+import { refresh as refreshAiUsage } from "../../lib/aiUsage"
 
 const registry = CommandRegistry.get_default()
 
@@ -250,7 +252,7 @@ export default function QSettings() {
     registry.register({
         name: ["qsPane"],
         description: "Open QuickSettings on a specific pane",
-        help: `qsPane <main|wifi|bluetooth|wired|vpn|powerprofiles|audioOutput|audioInput>
+        help: `qsPane <main|wifi|bluetooth|wired|vpn|powerprofiles|audioOutput|audioInput|ai_usage>
   Shows the popup and switches to that pane — bind it in the
   compositor to open straight into wifi, or drive it from a script.
   An unknown name lands on main.
@@ -613,6 +615,41 @@ export default function QSettings() {
                                     <PowerProfilesWidget pane={paneSettled} name="powerprofiles" />
                                 </Gtk.ScrolledWindow>
                             </box>
+                            {/* the details pane behind the AI usage pill in
+                                the toggles: every window with used, left,
+                                counts and reset times. Only with
+                                [ai_usage] enabled: an unknown pane name
+                                lands on main, so a stale keybind is safe */}
+                            {Config.aiUsage.enabled && (
+                                <box
+                                    $type="named"
+                                    name={AI_USAGE_PANE}
+                                    orientation={Gtk.Orientation.VERTICAL}
+                                    cssClasses={["pane"]}
+                                >
+                                    <PaneHeader
+                                        title="AI usage"
+                                        onBack={() => setPane("main")}
+                                        trailing={
+                                            <button
+                                                onClicked={refreshAiUsage}
+                                                tooltipText="Refresh now"
+                                            >
+                                                <image iconName="view-refresh-symbolic" />
+                                            </button>
+                                        }
+                                    />
+                                    <Gtk.ScrolledWindow
+                                        $={self => paneScrollers.push(self)}
+                                        vscrollbarPolicy={Gtk.PolicyType.AUTOMATIC}
+                                        hscrollbarPolicy={Gtk.PolicyType.NEVER}
+                                        propagateNaturalHeight
+                                        maxContentHeight={MAX_PANE_HEIGHT}
+                                    >
+                                        <AiUsagePane pane={paneSettled} />
+                                    </Gtk.ScrolledWindow>
+                                </box>
+                            )}
                         </stack>
                     </Gtk.ScrolledWindow>
                 </box>

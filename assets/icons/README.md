@@ -151,6 +151,16 @@ relative-arc dots (no strokes). The brand mark is a dense multi-dot
 mesh — every simplification kept aliasing into moiré at 16px, while the
 three-node triangle is the shape the mark itself abstracts from.
 
+`ai-usage-symbolic.svg` (the AI usage pill among the quick settings
+toggles, and the notification center's AI usage provider — its filter
+icon in the header and its rows; the panel pill carries no icon,
+`actions/`) is an original drawing too: a pie with one slice pulled out — a quota, and the share of
+it gone. Adwaita has no name for an allowance, and the near misses all
+say something else: `speedometer-symbolic` is already the power pane's
+gauge, and the `battery-*` family is UPower's. The slice is a quarter
+detached along both cut edges (the notch is an L, not a line): at 16px a
+single straight gap closed up and the pie read as a plain disc.
+
 One renderer lesson the mole hunt bought, recorded so it is not paid
 for twice: **GTK 4.22's built-in SVG renderer mangles ABSOLUTE arc
 commands (`A`) in symbolic icons** — the same geometry with relative

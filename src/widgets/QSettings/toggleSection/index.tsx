@@ -1,5 +1,6 @@
 import Gtk from "gi://Gtk?version=4.0"
 import { createState } from "gnim"
+import Config from "../../../config"
 import { SwayGapsButton, SwayGapsWidget } from "./SwayGaps"
 import { PowerProfilesButton } from "./powerProfile"
 import { WifiButton } from "./wifi"
@@ -8,6 +9,8 @@ import { WiredButton } from "./wired"
 import { NightLightButton, DarkStyleButton, KeepAwakeButton } from "./miscToggles"
 import { SleepTimerButton, SleepTimerWidget } from "./sleepTimer"
 import { VpnButton } from "./vpn"
+import { AiUsageButton } from "./aiUsage"
+import { AI_USAGE_PANE } from "./aiUsagePane"
 import { backends as vpnBackends, vpnPaneName } from "../../../lib/vpn"
 
 /**
@@ -59,6 +62,13 @@ export function ToggleSection({ onNavigate }: { onNavigate: (pane: string) => vo
                     same axis pointed opposite ways — one puts the
                     machine down early, the other refuses to let it go */}
                     <KeepAwakeButton />
+                    {/* last, so every pill above keeps its cell. A
+                        synchronous conditional child, which is what holds
+                        its place in the grid; the pill itself is hidden
+                        (not absent) until the first reading */}
+                    {Config.aiUsage.enabled && (
+                        <AiUsageButton navigate={() => onNavigate(AI_USAGE_PANE)} />
+                    )}
                 </Gtk.FlowBox>
                 <SwayGapsWidget activeDropdown={activeDropdownIndex} dropdownIndex={1} />
                 <SleepTimerWidget activeDropdown={activeDropdownIndex} dropdownIndex={2} />

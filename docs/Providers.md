@@ -2,7 +2,9 @@
 
 External services (GitHub, Todoist, ProtonMail, YouTube, Calendar) surface
 their unread items in the notification center next to the desktop
-notifications, filtered by a per-provider icon in the header.
+notifications, filtered by a per-provider icon in the header. So does
+one piece of local state: `ai_usage` lists each AI subscription limit
+that has been reached, until it resets.
 
 The center has **no per-provider code**. A provider is one module in
 `src/lib/` that implements the interface in
@@ -155,7 +157,10 @@ sections never take top-level fallbacks), an `example-symbolic` icon in
   sync, which then banners all of it.
 - **Banners are opt-in per provider**, through
   `notifications.popup_providers`. The center is the default surface;
-  interrupting the screen is a choice the user makes.
+  interrupting the screen is a choice the user makes. The one exception
+  is `ai_usage`: its banners are state transitions (a limit reached, a
+  limit reset), not arrivals, so they follow `[ai_usage] notify` and
+  `popup_providers` does not apply to it.
 - **Never log a reply body, a header, or a token.** Method, path and
   status only — `createJsonClient` already does exactly that, which is
   half the reason it exists.
@@ -173,3 +178,22 @@ shapes the service actually sends — including the malformed ones.
 The shared helpers have their own suites (`tests/providerCore.test.ts`,
 `tests/seenStore.test.ts`), so a new provider does not need to re-test
 the horizon, the arrival diff or the persistence.
+
+## A provider that is a state, not a feed
+
+`ai_usage` (`lib/aiUsage/`) uses the same interface for something that
+is not a list of things that happened. Its rows are the AI subscription
+limits that are **reached right now** — the 5-hour window, the weekly
+one — and a row leaves when its limit resets. What that changes:
+
+- `time` is when the limit was FIRST seen reached (kept across polls
+  and restarts in the snapshot cache), so a row does not read as news
+  every time a number moves.
+- `hide` and `dismiss` are the same session-only hide: there is no
+  service to tell, a reached limit is a fact.
+- The row is never `actionable`. Nobody is waiting on the user.
+- Banners come from the module's own transition logic — reached, and
+  reset — under `[ai_usage] notify`, not from arrivals. They are raised
+  CRITICAL: a limit lasts hours or days, so the banner stays until it
+  is dismissed, and the banner of the opposite transition is cleared
+  first.

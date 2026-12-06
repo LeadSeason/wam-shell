@@ -239,3 +239,87 @@ test("configFormat: a realistic drifted config formats cleanly and idempotently"
     check(!harvest.includes("# enabled = false"), "harvest example not replaced")
     eq(ok(formatConfig(tpl, r.output)).output, r.output)
 })
+
+test("configFormat: [[ai_usage.provider]] blocks survive beside [[panel]] blocks", () => {
+    // the second array-of-tables section in the template. A single
+    // "already placed" flag used to supersede every LATER array section
+    // once panels were emitted, dropping provider blocks whole — and
+    // the verifier pruned them as unknown keys, so nothing noticed
+    const tpl = readRepo("config.toml")
+    const user = [
+        "[[panel]]",
+        'left = ["osicon"]',
+        "",
+        "[[ai_usage.provider]]",
+        'id = "mine"',
+        'url = "https://x.example"',
+        "windows = [",
+        '    { id = "a", label = "A", kind = "weekly", used_pct = "p" },',
+        '    { id = "b", label = "B", kind = "session", used_pct = "q" },',
+        "]",
+        "",
+        "[[ai_usage.provider]]",
+        'id = "second"',
+        'url = "https://y.example"',
+        'windows = [{ id = "a", label = "A", kind = "weekly", used_pct = "p" }]',
+        "",
+        "[[panel]]",
+        'center = ["ai_usage"]',
+        "",
+        "[ai_usage]",
+        "enabled = true",
+    ].join("\n")
+    const r = ok(formatConfig(tpl, user))
+    const out = r.output
+    check(out.includes('[[panel]]\nleft = ["osicon"]'), "first panel lost")
+    check(out.includes('[[panel]]\ncenter = ["ai_usage"]'), "second panel lost")
+    check(out.includes('[[ai_usage.provider]]\nid = "mine"'), "first provider lost")
+    check(out.includes('[[ai_usage.provider]]\nid = "second"'), "second provider lost")
+    check(out.includes('{ id = "b", label = "B"'), "multi-line windows lost")
+    check(
+        out.includes('windows = [\n    { id = "a", label = "A"'),
+        `multi-line value re-indented:\n${out.slice(out.indexOf('id = "mine"'), out.indexOf('id = "mine"') + 200)}`,
+    )
+    check(
+        !out.includes('# id = "bigmodel-coding-plan"'),
+        "template example left beside real blocks",
+    )
+    check(!out.includes("Preserved by wam config format"), "provider blocks parked as unknown")
+    check(out.includes("[ai_usage]\nenabled = true"), "ai_usage values not at their slot")
+    // where the template documents them: in the [ai_usage] zone, which
+    // sits after the panels and before [bluetooth]
+    const section = out.indexOf("[ai_usage]\n")
+    const provider = out.indexOf('[[ai_usage.provider]]\nid = "mine"')
+    check(
+        section < provider && provider < out.indexOf("# [bluetooth] -"),
+        "provider blocks not in the ai_usage zone",
+    )
+    eq(ok(formatConfig(tpl, out)).output, out)
+})
+
+test("configFormat: bare top-level names never become [ai_usage] or a provider block", () => {
+    // [ai_usage] is section-only in the reader, and a provider block's
+    // keys (id, name, url) are the most generic names there are
+    const tpl = readRepo("config.toml")
+    // (not `notify`: [harvest] really does read that one flat, so the
+    // formatter folds it there — correctly)
+    const lines = ['name = "x"', 'id = "y"', 'url = "https://z"', "enabled = true"]
+    const r = ok(formatConfig(tpl, lines.join("\n") + "\n"))
+    const body = r.output.split("Preserved by wam config format")[0]
+    // uncommented headers only: the template's commented examples are
+    // still in the body, as they should be
+    check(!body.includes("\n[[ai_usage.provider]]\n"), "bare keys became a provider block")
+    check(!body.includes("\n[ai_usage]\n"), "bare keys became the [ai_usage] section")
+    for (const line of lines) check(r.output.includes(line), `${line} lost`)
+    eq(r.stats.folded, 0)
+})
+
+test("configFormat: a provider written as a plain table is refused, not lost", () => {
+    // [ai_usage.provider] (single brackets) is a table where the shell
+    // reads an ARRAY. The body has nowhere to emit it — and the
+    // verifier compares it, so the format is refused instead of
+    // silently dropping the user's block
+    const tpl = readRepo("config.toml")
+    const r = formatConfig(tpl, '[ai_usage.provider]\nid = "mine"\n')
+    check(!r.ok, "a plain-table provider should refuse")
+})

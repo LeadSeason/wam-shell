@@ -79,9 +79,9 @@ export const WEEKDAYS = [
     "Saturday",
     "Sunday",
 ]
-// module-private: relTime and dayBucket are its only readers. It was
-// exported alongside WEEKDAYS speculatively and nothing ever imported it
-const MONTHS = [
+// Exported for the same reason as WEEKDAYS: lib/aiUsage/format.ts prints
+// the day a quota resets ("1 Jan") and must not grow a second list.
+export const MONTHS = [
     "January",
     "February",
     "March",

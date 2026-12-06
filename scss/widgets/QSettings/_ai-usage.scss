@@ -1,0 +1,17 @@
+@use "../../conf.scss" as s;
+@use "../../ui.scss" as u;
+
+// The ai_usage pane's own chrome. The pill among the toggles is a plain
+// DropdownButton and needs nothing of its own; the account block it
+// opens is widgets/aiUsage.scss, shared with the panel pill's popover.
+//
+// Part of the quick settings stylesheet; like the others it reopens
+// window#QSettings.
+window#QSettings {
+    .aiUsagePane {
+        padding: s.$padding s.$gap;
+    }
+    .aiUsagePaneFoot {
+        @include u.subtitle;
+    }
+}

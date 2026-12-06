@@ -19,8 +19,8 @@ One page on how the pieces fit.
   `createState`/`createBinding`). One module per concern: `notifd`,
   `mpris`, `bluetooth`, `sleepTimer`, `harvest`, `gcal`, `github`,
   `googleAuth`, `youtube`, `captureWatch`, `sysstats`, `kbLayout`, `vpn`, `hyprsunset`, `brightness`, `osd`,
-  `requestHandler`, … Widgets never talk to the system directly; they
-  consume these.
+  `aiUsage`, `requestHandler`, … Widgets never talk to the system
+  directly; they consume these.
     - Cross-cutting helpers rather than services: `lifecycle` (the
       shutdown registry), `providerCore` + `seenStore` + `httpJson` +
       `paths` + `credentials` (the notification-center provider plumbing,

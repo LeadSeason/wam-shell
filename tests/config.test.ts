@@ -362,3 +362,173 @@ test("config: timezone is not claimed by any section's reader", () => {
     eq(c.harvest.timezone, undefined, "not on harvest")
     eq(c.calendar.timezone, undefined, "not on calendar")
 })
+
+// --- AI subscription usage (lib/aiUsage) ---
+
+test("config: ai_usage is opt-in, with the documented defaults", () => {
+    const c = loadConfig({})
+    eq(c.aiUsage, {
+        enabled: false,
+        providers: [],
+        pollMinutes: 5,
+        warnPercent: 30,
+        criticalPercent: 10,
+        notify: "off",
+        onPanel: true,
+    })
+    eq(c.aiUsageProviders, [])
+    eq(c.__stderr.includes("ai_usage"), false, "nothing to report")
+})
+
+test("config: ai_usage is section-only — bare top-level keys must not switch it on", () => {
+    // `enabled`, `on_panel` and `notify` are names other sections claim;
+    // above the first [table] header they are top-level, and a bare
+    // `enabled = true` must stay unread here
+    const c = loadConfig({}, 'enabled = true\non_panel = false\nnotify = "reached"\n')
+    eq(c.aiUsage, {
+        enabled: false,
+        providers: [],
+        pollMinutes: 5,
+        warnPercent: 30,
+        criticalPercent: 10,
+        notify: "off",
+        onPanel: true,
+    })
+})
+
+test("config: ai_usage values, a rate floor and a list that drops bad entries", () => {
+    const c = loadConfig(
+        {},
+        `[ai_usage]
+enabled = true
+providers = ["kimi-for-coding", 5, "", "zai-coding-plan"]
+poll_minutes = 0.5
+warn_percent = 50
+critical_percent = 20
+notify = "reached_and_reset"
+on_panel = false
+`,
+    )
+    eq(c.aiUsage, {
+        enabled: true,
+        providers: ["kimi-for-coding", "zai-coding-plan"],
+        pollMinutes: 1,
+        warnPercent: 50,
+        criticalPercent: 20,
+        notify: "reached_and_reset",
+        onPanel: false,
+    })
+    eq(c.__stderr.includes("ai_usage"), false, "nothing to report")
+})
+
+test("config: ai_usage critical at or above warn is reported and both fall back", () => {
+    const c = loadConfig(
+        {},
+        `[ai_usage]
+warn_percent = 10
+critical_percent = 10
+`,
+    )
+    eq(c.aiUsage.warnPercent, 30)
+    eq(c.aiUsage.criticalPercent, 10)
+    eq(
+        c.__stderr.includes('"ai_usage.critical_percent" must be below "warn_percent"'),
+        true,
+        c.__stderr,
+    )
+})
+
+test("config: ai_usage bad values are reported and replaced by their defaults", () => {
+    const c = loadConfig(
+        {},
+        `[ai_usage]
+enabled = "yes"
+poll_minutes = "soon"
+warn_percent = 150
+notify = "always"
+`,
+    )
+    eq(c.aiUsage, {
+        enabled: false,
+        providers: [],
+        pollMinutes: 5,
+        warnPercent: 30,
+        criticalPercent: 10,
+        notify: "off",
+        onPanel: true,
+    })
+    for (const key of ["enabled", "poll_minutes", "warn_percent", "notify"])
+        eq(c.__stderr.includes(`"ai_usage.${key}"`), true, key)
+})
+
+test("config: a [[ai_usage.provider]] block becomes a recipe; a broken one is named and dropped", () => {
+    const c = loadConfig(
+        {},
+        `[ai_usage]
+enabled = true
+
+[[ai_usage.provider]]
+id = "bigmodel-coding-plan"
+name = "GLM Coding Plan (CN)"
+url = "https://open.bigmodel.cn/api/monitor/usage/quota/limit"
+opencode = "bigmodel-coding-plan"
+auth = "raw"
+plan = "data.level"
+# TOML cannot nest a [[table]] inside an array element, so a provider's
+# windows are an array of inline tables — one line each
+windows = [
+    { id = "5h", label = "5-hour limit", kind = "session", from = "data.limits", where = { type = "CREDIT_LIMIT", unit = 3, number = 5 }, used_pct = "percentage", resets_at = "nextResetTime" },
+    { id = "weekly", label = "Weekly limit", kind = "weekly", optional = true, from = "data.limits", where = { unit = 6, number = 1 }, used_pct = "percentage", resets_at = "nextResetTime" },
+]
+
+[[ai_usage.provider]]
+id = "broken"
+url = "nope"
+windows = []
+
+[[ai_usage.provider]]
+id = "broken-window"
+url = "https://x.example"
+windows = [{ label = "A", kind = "weekly" }]
+`,
+    )
+    eq(c.aiUsage.enabled, true)
+    eq(c.aiUsageProviders.length, 1)
+    eq(c.aiUsageProviders[0], {
+        id: "bigmodel-coding-plan",
+        name: "GLM Coding Plan (CN)",
+        url: "https://open.bigmodel.cn/api/monitor/usage/quota/limit",
+        opencode: "bigmodel-coding-plan",
+        auth: "raw",
+        plan: "data.level",
+        windows: [
+            {
+                id: "5h",
+                label: "5-hour limit",
+                kind: "session",
+                from: "data.limits",
+                where: { type: "CREDIT_LIMIT", unit: 3, number: 5 },
+                usedPct: "percentage",
+                resetsAt: "nextResetTime",
+            },
+            {
+                id: "weekly",
+                label: "Weekly limit",
+                kind: "weekly",
+                optional: true,
+                from: "data.limits",
+                where: { unit: 6, number: 1 },
+                usedPct: "percentage",
+                resetsAt: "nextResetTime",
+            },
+        ],
+    })
+    eq(
+        c.__stderr.includes(
+            'Config "ai_usage.provider[1]" url must start with http:// or https://',
+        ),
+        true,
+        c.__stderr,
+    )
+    eq(c.__stderr.includes('Config "ai_usage.provider[2]" windows[0] id must be'), true, c.__stderr)
+})

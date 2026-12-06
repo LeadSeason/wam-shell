@@ -23,6 +23,7 @@ import Media from "./barModules/media"
 import SleepTimer from "./barModules/sleepTimer"
 import HarvestTimer from "./barModules/harvest"
 import WindowTitle from "./barModules/windowTitle"
+import AiUsage from "./barModules/aiUsage"
 
 // on_panel: the whole tray on the bar. Otherwise only pinned apps
 // (tray.always_on_panel) show there, the rest stay in quick settings.
@@ -84,6 +85,10 @@ function moduleFor(name: string, gdkMonitor: Gdk.Monitor) {
             return <HarvestTimer monitor={gdkMonitor} authoritative />
         case "windowtitle":
             return <WindowTitle monitor={gdkMonitor} />
+        case "ai_usage":
+            // enabled = false means nothing is polled at all, so there is
+            // no reading to show even for an authoritative panel entry
+            return Config.aiUsage.enabled ? <AiUsage /> : null
         default:
             return null
     }
@@ -187,6 +192,7 @@ export default function Bar({
                 {Config.netstats.enabled && Config.netstats.onPanel && <NetStats />}
                 {Config.prayerTimes.enabled && Config.prayerTimes.onPanel && <PrayerTimes />}
                 {Config.media.enabled && <Media monitor={gdkMonitor} />}
+                {Config.aiUsage.enabled && Config.aiUsage.onPanel && <AiUsage />}
                 {Config.tray.position == "left" && tray}
                 <QSettingsLabel />
                 {Config.tray.position == "right" && tray}
