@@ -83,6 +83,12 @@ interface Runtime {
     gate: ReturnType<typeof createRefreshGate>
     current: AccountUsage | null
     inFlight: boolean
+    /**
+     * the key that was last rejected, while `authHold` is set: a poll
+     * that resolves a DIFFERENT key was signed in again, and the hold
+     * lifts by itself
+     */
+    rejectedKey: string | null
     /** a live reply was seen this session. Before that nothing is an event: a restart must not re-announce a limit that is still reached */
     primed: boolean
     /** held off because the key was rejected (as opposed to a server's 429) */
@@ -94,6 +100,7 @@ function makeRuntime(recipe: ProviderRecipe): Runtime {
         recipe,
         current: null,
         inFlight: false,
+        rejectedKey: null,
         primed: false,
         authHold: false,
     } as Runtime
@@ -116,7 +123,9 @@ const byId = new Map(runtimes.map(rt => [rt.recipe.id, rt]))
 const opencodeIds = [
     ...new Set(runtimes.map(rt => rt.recipe.opencode).filter((id): id is string => !!id)),
 ]
-let opencodeKeys: ReadonlyMap<string, string> = new Map()
+// undefined until the store has answered once: until then, and on a
+// machine where it never can, each account's auth.json entry is used
+let opencodeKeys: ReadonlyMap<string, string> | undefined
 let keysLoaded = false
 let keysReading: Promise<void> | null = null
 let keysReadAt = 0
@@ -138,7 +147,7 @@ function loadKeys(): Promise<void> {
     }
     keysReading = readOpenCodeKeys(opencodeDbPath(), opencodeIds)
         .then(keys => {
-            opencodeKeys = keys
+            if (keys) opencodeKeys = keys
         })
         .catch(e => {
             // no sqlite3 CLI, or a database that would not answer: each
@@ -253,8 +262,18 @@ function poll(rt: Runtime): void {
 }
 
 function fetchNow(rt: Runtime): void {
-    if (!Config.aiUsage.enabled || rt.inFlight || rt.gate.blocked()) return
+    if (!Config.aiUsage.enabled || rt.inFlight) return
     const cred = resolveCredential(rt.recipe, credOptions)
+    // a rejected key holds the account off for half an hour rather than
+    // being re-sent every poll. That hold is about THAT key: when a poll
+    // resolves a different one, the user has signed in again since, and
+    // waiting out the hold (or finding Refresh) would only delay the
+    // recovery they just made
+    if (rt.authHold && rt.gate.blocked() && cred && cred.key !== rt.rejectedKey) {
+        rt.authHold = false
+        rt.gate.clearBackoff()
+    }
+    if (rt.gate.blocked()) return
     if (!cred) {
         // an account that was tracked and lost its login keeps its place
         // on the bar and says why, rather than vanishing silently
@@ -279,10 +298,17 @@ function fetchNow(rt: Runtime): void {
         rt.recipe.url,
         reply => {
             rt.inFlight = false
+            // torn down while the request was in flight: nothing to publish
+            if (disposed) return
             applyReply(rt, reply)
         },
         authHeaders(rt.recipe, cred.key),
     )
+}
+
+/** the key a request would be sent with right now, to tell "rejected again" from "a new key" */
+function credKey(recipe: ProviderRecipe): string | null {
+    return resolveCredential(recipe, credOptions)?.key ?? null
 }
 
 function noLogin(name: string): string {
@@ -304,6 +330,7 @@ function applyReply(rt: Runtime, reply: JsonReply): void {
     const kind = replyKind(recipe, reply.status, reply.json)
     if (kind === "auth") {
         rt.authHold = true
+        rt.rejectedKey = credKey(rt.recipe)
         rt.gate.backOff(AUTH_BACKOFF_SEC)
         if (prev) setProblem(rt, replyProblem(recipe, "auth", reply.status, reply.json))
         else

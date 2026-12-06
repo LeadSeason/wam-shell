@@ -36,8 +36,10 @@ export interface CredentialOptions {
     opencodePath?: string
     /**
      * the keys read from OpenCode's database, by integration id
-     * (readOpenCodeKeys). Absent = not read: only the older auth.json
-     * is consulted for OpenCode
+     * (readOpenCodeKeys). undefined = the store could not be read (no
+     * sqlite3 CLI, no database), and only the older auth.json is
+     * consulted; a map — even an empty one — is a store that answered,
+     * and an integration missing from it is logged out
      */
     opencodeKeys?: ReadonlyMap<string, string>
 }
@@ -102,18 +104,24 @@ export function parseOpenCodeKeys(text: string): Map<string, string> {
  * OpenCode's keys, read through the sqlite3 CLI: one read-only
  * connection, one query, nothing written — a reader in WAL mode does
  * not block the process that owns the database, the same way
- * lib/browserArt reads a browser's history. {} when the CLI is
- * missing or the query fails; the caller falls back to auth.json.
+ * lib/browserArt reads a browser's history.
+ *
+ * null means "could not read the store": no database (an OpenCode older
+ * than 2.1), and — through a rejected promise — no sqlite3 CLI or a
+ * query that fails. The caller falls back to auth.json then. A map, even
+ * an empty one, is a store that ANSWERED: an integration with no key in
+ * it is logged out, and its years-old auth.json entry must not be
+ * resurrected in its place.
  *
  * The keys travel on the child's stdout and nowhere else: the query
- * and the path are argv, the result is returned to the caller and must
+ * and the path are argv, and the result is returned to the caller and must
  * never be logged.
  */
 export async function readOpenCodeKeys(
     dbPath: string,
     integrationIds: readonly string[],
-): Promise<Map<string, string>> {
-    if (!isFile(dbPath)) return new Map()
+): Promise<Map<string, string> | null> {
+    if (!isFile(dbPath)) return null
     const out = await execAsync([
         "sqlite3",
         "-readonly",
@@ -202,8 +210,17 @@ export function resolveCredential(
     if (recipe.opencode) {
         const key = opts.opencodeKeys?.get(recipe.opencode)
         if (key) return { key, source: `opencode:${recipe.opencode}` }
-        const legacy = readOpencodeKey(opts.opencodePath ?? opencodeAuthPath(), recipe.opencode)
-        if (legacy) return { key: legacy, source: `opencode:${recipe.opencode} (auth.json)` }
+        // the older file is consulted only when the store could not be
+        // read at all. A store that answered and knows no key for this
+        // integration means the user is logged out of it — and OpenCode
+        // stopped writing auth.json in 2.1 and never removes from it, so
+        // its entry would outlive the logout. A token_file is still
+        // honoured below: logging out of OpenCode says nothing about a
+        // key the user configured by hand
+        if (opts.opencodeKeys === undefined) {
+            const legacy = readOpencodeKey(opts.opencodePath ?? opencodeAuthPath(), recipe.opencode)
+            if (legacy) return { key: legacy, source: `opencode:${recipe.opencode} (auth.json)` }
+        }
     }
     if (recipe.tokenFile && recipe.tokenPath) {
         const key = readTokenKey(expandTilde(recipe.tokenFile), recipe.tokenPath)

@@ -864,8 +864,9 @@ test("aiUsage credentials: OpenCode's database answers a real read-only query", 
             // the active credential beats the deactivated one, an OAuth
             // login is not a key, a row from before `active` existed
             // still reads
+            check(keys !== null, "the store answered")
             eq(
-                [...keys],
+                [...(keys ?? [])],
                 [
                     ["opencode-go", "current-key"],
                     ["zai-coding-plan", "legacy-key"],
@@ -873,10 +874,16 @@ test("aiUsage credentials: OpenCode's database answers a real read-only query", 
             )
         }),
     )
-    // a database that is not there is not an error
+    // a store that is not there is not an error, and not an answer either
     runAsync(
         readOpenCodeKeys(`${dir}/nope.db`, ["opencode-go"]).then(keys => {
-            eq(keys.size, 0)
+            eq(keys, null)
+        }),
+    )
+    // an answered store with no key for an integration is an answer too
+    runAsync(
+        readOpenCodeKeys(db, ["kimi-for-coding"]).then(keys => {
+            eq(keys?.size, 0)
         }),
     )
     // the owner's file is untouched: read-only means no journal, no WAL
@@ -884,7 +891,7 @@ test("aiUsage credentials: OpenCode's database answers a real read-only query", 
     eq(GLib.file_test(`${db}-journal`, GLib.FileTest.EXISTS), false)
 })
 
-test("aiUsage credentials: precedence env > env file > OpenCode's database > auth.json > token file", () => {
+test("aiUsage credentials: precedence, and what a logged-out OpenCode means", () => {
     const dir = `${TMP}/ai-usage-creds`
     GLib.mkdir_with_parents(dir, 0o755)
     const opencode = `${dir}/auth.json`
@@ -933,10 +940,12 @@ test("aiUsage credentials: precedence env > env file > OpenCode's database > aut
     // the database outranks the older file: a sign-in made in OpenCode
     // 2.1+ lands only there
     eq(resolveCredential(recipe, opts), { key: "from-database", source: "opencode:mine" })
-    // an integration the database does not know falls back to auth.json
+    // a store that ANSWERED and knows no key for the integration means
+    // logged out: the old file is not consulted in its place, and the
+    // hand-configured token file still is
     eq(resolveCredential(recipe, { ...opts, opencodeKeys: new Map() }), {
-        key: "from-auth-json",
-        source: "opencode:mine (auth.json)",
+        key: "from-file",
+        source: tokenFile,
     })
     // with the database never read, auth.json is all there is
     eq(resolveCredential(recipe, { envFile, opencodePath: opencode }), {
@@ -951,6 +960,17 @@ test("aiUsage credentials: precedence env > env file > OpenCode's database > aut
     })
     GLib.unlink(tokenFile)
     eq(resolveCredential(recipe, { ...opts, opencodeKeys: new Map() }), null)
+    // logged out of OpenCode with nothing configured by hand: no login,
+    // however valid the file's old entry still is
+    GLib.file_set_contents(
+        opencode,
+        JSON.stringify({ mine: { type: "api", key: "old-but-valid" } }),
+    )
+    eq(resolveCredential(recipe, { ...opts, opencodeKeys: new Map() }), null)
+    eq(resolveCredential(recipe, { envFile, opencodePath: opencode }), {
+        key: "old-but-valid",
+        source: "opencode:mine (auth.json)",
+    })
     eq(resolveCredential(zai, { envFile: "no-such-file", opencodePath: "no-such-file" }), null)
     // ~ is expanded against HOME
     const tilde: ProviderRecipe = {
@@ -968,7 +988,7 @@ test("aiUsage credentials: precedence env > env file > OpenCode's database > aut
         key: "tilde",
         source: "~/tilde.json",
     })
-    eq(readOpencodeKey(opencode, "mine"), null, "the malformed file from above")
+    eq(readOpencodeKey(opencode, "mine"), "old-but-valid", "the file rewritten above")
 })
 
 // ------------------------------------------------------------- binding
