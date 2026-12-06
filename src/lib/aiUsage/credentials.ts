@@ -1,4 +1,6 @@
 import GLib from "gi://GLib?version=2.0"
+import { execAsync } from "../metrics"
+import { isFile } from "../utils"
 import { loadToken } from "../credentials"
 import { getPath } from "./engine"
 import type { ProviderRecipe } from "./types"
@@ -6,12 +8,14 @@ import type { ProviderRecipe } from "./types"
 // Where a recipe's token comes from, in precedence order:
 //
 //   1. an environment variable, or that key in ai-usage.env
-//   2. an entry of OpenCode's auth.json (`opencode auth login`)
+//   2. OpenCode's credential store — where `opencode auth login` and
+//      /connect save a sign-in: the `credential` table of its database
+//      (opencode.db) since OpenCode 2.1, and before that auth.json
 //   3. a JSON file plus the path to the token inside it
 //
 // The shell only ever READS these. It never refreshes a token and never
-// writes another program's credential file: a usage readout has no
-// business being able to log the user out of something.
+// writes another program's credential file or database: a usage readout
+// has no business being able to log the user out of something.
 //
 // A resolved credential is { key, source }, and `source` is a short
 // description of WHERE it came from — for the log and the "not
@@ -30,6 +34,12 @@ export interface CredentialOptions {
     envFile: string
     /** OpenCode's auth.json; the real path by default, a temp file in tests */
     opencodePath?: string
+    /**
+     * the keys read from OpenCode's database, by integration id
+     * (readOpenCodeKeys). Absent = not read: only the older auth.json
+     * is consulted for OpenCode
+     */
+    opencodeKeys?: ReadonlyMap<string, string>
 }
 
 export function expandTilde(path: string): string {
@@ -38,10 +48,83 @@ export function expandTilde(path: string): string {
     return path.startsWith("~/") ? `${home}/${path.slice(2)}` : path
 }
 
-/** `~/.local/share/opencode/auth.json`, honouring XDG_DATA_HOME as OpenCode does */
+/** OpenCode's data directory, honouring XDG_DATA_HOME as OpenCode does */
+function opencodeDataDir(dataHome?: string): string {
+    return `${dataHome ?? GLib.getenv("XDG_DATA_HOME") ?? `${GLib.getenv("HOME")}/.local/share`}/opencode`
+}
+
+/** the store OpenCode wrote before v2.1: `~/.local/share/opencode/auth.json` */
 export function opencodeAuthPath(dataHome?: string): string {
-    const base = dataHome ?? GLib.getenv("XDG_DATA_HOME") ?? `${GLib.getenv("HOME")}/.local/share`
-    return `${base}/opencode/auth.json`
+    return `${opencodeDataDir(dataHome)}/auth.json`
+}
+
+/** the store OpenCode has written since v2.1: `~/.local/share/opencode/opencode.db` */
+export function opencodeDbPath(dataHome?: string): string {
+    return `${opencodeDataDir(dataHome)}/opencode.db`
+}
+
+/**
+ * One query for every integration at once. OpenCode keeps several
+ * credentials per integration and marks the one in use, so the ACTIVE
+ * key comes first and the newest after it; rows from before the column
+ * existed carry no flag and sort as inactive. A key is stored as
+ * `{ type: "key", key }`; OAuth and "external" logins are not keys and
+ * are not this query's business.
+ */
+export function openCodeKeysQuery(integrationIds: readonly string[]): string {
+    const ids = integrationIds.map(id => `'${id.replace(/'/g, "''")}'`).join(", ")
+    return (
+        "select integration_id, json_extract(value, '$.key') from credential" +
+        " where json_extract(value, '$.type') = 'key'" +
+        (ids ? ` and integration_id in (${ids})` : "") +
+        " order by integration_id, coalesce(active, 0) desc, time_created desc"
+    )
+}
+
+/**
+ * The query's output as integration id -> key. The first row per
+ * integration wins (the query sorts the active credential first); an
+ * empty key, or a line that is not one, is dropped.
+ */
+export function parseOpenCodeKeys(text: string): Map<string, string> {
+    const keys = new Map<string, string>()
+    for (const line of text.split("\n")) {
+        const tab = line.indexOf("\t")
+        if (tab <= 0) continue
+        const id = line.slice(0, tab)
+        const key = line.slice(tab + 1).trim()
+        if (id && key && !keys.has(id)) keys.set(id, key)
+    }
+    return keys
+}
+
+/**
+ * OpenCode's keys, read through the sqlite3 CLI: one read-only
+ * connection, one query, nothing written — a reader in WAL mode does
+ * not block the process that owns the database, the same way
+ * lib/browserArt reads a browser's history. {} when the CLI is
+ * missing or the query fails; the caller falls back to auth.json.
+ *
+ * The keys travel on the child's stdout and nowhere else: the query
+ * and the path are argv, the result is returned to the caller and must
+ * never be logged.
+ */
+export async function readOpenCodeKeys(
+    dbPath: string,
+    integrationIds: readonly string[],
+): Promise<Map<string, string>> {
+    if (!isFile(dbPath)) return new Map()
+    const out = await execAsync([
+        "sqlite3",
+        "-readonly",
+        "-noheader",
+        "-list",
+        "-separator",
+        "\t",
+        `file:${dbPath}?mode=ro`,
+        openCodeKeysQuery(integrationIds),
+    ])
+    return parseOpenCodeKeys(out)
 }
 
 /** a file's text, or null when it is missing or unreadable (that is an ordinary state here, not a warning) */
@@ -101,7 +184,13 @@ export function readTokenKey(path: string, pointer: string): string | null {
     return text === null ? null : keyFromTokenText(text, pointer)
 }
 
-/** the recipe's token, by precedence; null when the account is not logged in */
+/**
+ * The recipe's token, by precedence; null when the account is not
+ * logged in anywhere. `opencodeKeys` (OpenCode's database) is consulted
+ * before the older auth.json entry: a login made in OpenCode 2.1 or
+ * later lands only in the database, and auth.json keeps whatever key
+ * was there the day OpenCode stopped writing it.
+ */
 export function resolveCredential(
     recipe: ProviderRecipe,
     opts: CredentialOptions,
@@ -111,8 +200,10 @@ export function resolveCredential(
         if (key) return { key, source: recipe.tokenEnv }
     }
     if (recipe.opencode) {
-        const key = readOpencodeKey(opts.opencodePath ?? opencodeAuthPath(), recipe.opencode)
+        const key = opts.opencodeKeys?.get(recipe.opencode)
         if (key) return { key, source: `opencode:${recipe.opencode}` }
+        const legacy = readOpencodeKey(opts.opencodePath ?? opencodeAuthPath(), recipe.opencode)
+        if (legacy) return { key: legacy, source: `opencode:${recipe.opencode} (auth.json)` }
     }
     if (recipe.tokenFile && recipe.tokenPath) {
         const key = readTokenKey(expandTilde(recipe.tokenFile), recipe.tokenPath)

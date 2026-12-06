@@ -97,8 +97,9 @@ function main() {
     initYouTube()
     initTodoist()
     initProtonmail()
-    // arms nothing unless [ai_usage] enabled = true
-    initAiUsage()
+    // arms nothing unless [ai_usage] enabled = true; its own key read is
+    // async and nobody needs to wait for it
+    void initAiUsage()
 
     // no_anim on the quick settings layer: kills the compositor's
     // fade-out replay of the collapsed media card (the close ghost) —

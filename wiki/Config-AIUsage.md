@@ -45,18 +45,22 @@ Section: `[ai_usage]`. Off by default.
 
 Three accounts are built in. A login is found per account, in this
 order: an environment variable, that same key in
-`~/.config/wam-shell/ai-usage.env`, the matching entry of OpenCode's
-`auth.json` (`opencode auth login`).
+`~/.config/wam-shell/ai-usage.env`, then the account's active key in
+**OpenCode's credential store** — wherever `opencode auth login`,
+`/connect` or one of its editor extensions saved the sign-in (OpenCode's
+database; `auth.json` on versions before 2.1).
 
-| Account         | id                | Env var            | OpenCode entry    | Limits it reports                                           |
-| --------------- | ----------------- | ------------------ | ----------------- | ----------------------------------------------------------- |
-| GLM Coding Plan | `zai-coding-plan` | `ZAI_API_KEY`      | `zai-coding-plan` | 5-hour, weekly (where the plan has one), monthly tool quota |
-| Kimi for Coding | `kimi-for-coding` | `KIMI_API_KEY`     | `kimi-for-coding` | 5-hour, weekly, monthly (varies by plan)                    |
-| OpenCode Go     | `opencode-go`     | `OPENCODE_API_KEY` | `opencode-go`     | rolling 5-hour, weekly, monthly                             |
+| Account         | id                | Env var            | OpenCode integration | Limits it reports                                           |
+| --------------- | ----------------- | ------------------ | -------------------- | ----------------------------------------------------------- |
+| GLM Coding Plan | `zai-coding-plan` | `ZAI_API_KEY`      | `zai-coding-plan`    | 5-hour, weekly (where the plan has one), monthly tool quota |
+| Kimi for Coding | `kimi-for-coding` | `KIMI_API_KEY`     | `kimi-for-coding`    | 5-hour, weekly, monthly (varies by plan)                    |
+| OpenCode Go     | `opencode-go`     | `OPENCODE_API_KEY` | `opencode-go`        | rolling 5-hour, weekly, monthly                             |
 
-- The shell only ever **reads** these logins. It never refreshes a token
-  and never writes another program's credential file, and it sends a
-  token only to its own provider's endpoint, over HTTPS.
+- The shell only ever **reads** these logins, before every poll and on
+  every Refresh, so a sign-in made in OpenCode is picked up without a
+  restart. It never refreshes a token, never writes another program's
+  credential store, and sends a token only to its own provider's
+  endpoint, over HTTPS.
 - An account whose key stops working stays on the bar as a dim `!` with
   the vendor's own message in the popover and the pane.
 - `ai-usage.env` takes `KEY=value` lines like the other credential files
@@ -75,7 +79,8 @@ picks a new key up within `poll_minutes`.
   (account menu → **Account** → **Personal API keys** → **Add API
   key**), then run `opencode auth login` and pick **OpenCode Go** (in
   the TUI: `/connect` → **OpenCode**), so that OpenCode itself gets the
-  new key. The shell reads that same entry, so one sign-in fixes both.
+  new key. The shell reads OpenCode's own store, so one sign-in fixes
+  both — wherever it was made: the CLI, the TUI or an editor extension.
 - **Any account** can also be handed a key directly — `ZAI_API_KEY=…`,
   `KIMI_API_KEY=…` or `OPENCODE_API_KEY=…` on a line of
   `~/.config/wam-shell/ai-usage.env`. That fixes the shell's reading

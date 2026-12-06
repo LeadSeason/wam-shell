@@ -786,8 +786,11 @@
 # A login is found, per account, in this order: an environment variable
 # (ZAI_API_KEY, KIMI_API_KEY, OPENCODE_API_KEY), that same key in
 # ~/.config/wam-shell/ai-usage.env, the matching entry of OpenCode's
-# auth.json (`opencode auth login`), then the block's token_file. The
-# shell only ever READS these, and sends a token only to its own
+# OpenCode's credential store (wherever `opencode auth login`,
+# /connect or an editor extension saved the sign-in: its database, or
+# auth.json before OpenCode 2.1), then the block's token_file. The
+# shell only ever READS these — before every poll, so a new sign-in is
+# picked up without a restart — and sends a token only to its own
 # provider's endpoint, over HTTPS.
 #
 # [[ai_usage.provider]] - an account the built-in list does not cover,
@@ -806,7 +809,9 @@
 # headers    - extra static headers, a table of strings
 # token_env  - an env var holding the token, or that key in
 #              ai-usage.env
-# opencode   - read the token from this entry of OpenCode's auth.json
+# opencode   - read the token from OpenCode's credential store: the
+#              active key for this integration, wherever OpenCode was
+#              signed in (auth.json on versions before 2.1)
 # token_file / token_path - …or from this JSON file, at this path
 #              ("claudeAiOauth.accessToken"); ~ is allowed
 # plan       - path to a plan label in the reply, shown beside the name

@@ -13,10 +13,17 @@ import { configHome } from "../paths"
 import { mergeRecipes } from "./recipe"
 import { PRESETS } from "./presets"
 import { parseWindows, planLabel, replyKind, replyProblem } from "./engine"
-import { authHeaders, resolveCredential, urlAllowed } from "./credentials"
+import {
+    authHeaders,
+    opencodeDbPath,
+    readOpenCodeKeys,
+    resolveCredential,
+    urlAllowed,
+} from "./credentials"
 import { nextResetMs, trackExhausted, transitions, type Transition } from "./binding"
 import { formatClock, formatCountdown } from "./format"
 import { parseSnapshot, snapshotText } from "./snapshot"
+import type { CredentialOptions } from "./credentials"
 import type { AccountProblem, AccountUsage, ProviderRecipe, UsageWindow } from "./types"
 
 // AI subscription usage: the stateful half of lib/aiUsage.
@@ -89,7 +96,7 @@ function makeRuntime(recipe: ProviderRecipe): Runtime {
         primed: false,
         authHold: false,
     } as Runtime
-    rt.gate = createRefreshGate(REFRESH_MIN_AGE_MS, () => fetchNow(rt))
+    rt.gate = createRefreshGate(REFRESH_MIN_AGE_MS, () => poll(rt))
     return rt
 }
 
@@ -98,7 +105,60 @@ const runtimes: Runtime[] = recipes
     .map(makeRuntime)
 const byId = new Map(runtimes.map(rt => [rt.recipe.id, rt]))
 
-const credOptions = { envFile: ENV_FILE }
+// OpenCode's keys, by integration id. Its credential store is a
+// database OpenCode 2.1+ writes and auth.json is the file it used to
+// write — a sign-in made today lands only in the database, so a reader
+// that stops at auth.json keeps reporting the key that was expired
+// there months ago. Reloaded before every poll and every Refresh, so a
+// sign-in is picked up without a restart; callers within a few seconds
+// share one read, so the accounts of one poll cost a single query.
+const opencodeIds = [
+    ...new Set(runtimes.map(rt => rt.recipe.opencode).filter((id): id is string => !!id)),
+]
+let opencodeKeys: ReadonlyMap<string, string> = new Map()
+let keysLoaded = false
+let keysReading: Promise<void> | null = null
+let keysReadAt = 0
+const KEYS_SHARE_MS = 15_000
+
+/** null until the first poll has looked: the center's "needs a login" hint must not flash before then */
+let configured: boolean | null = null
+
+function noteConfigured(): void {
+    configured = runtimes.some(rt => resolveCredential(rt.recipe, credOptions) !== null)
+}
+
+function loadKeys(): Promise<void> {
+    if (keysReading) return keysReading
+    if (keysLoaded && Date.now() - keysReadAt < KEYS_SHARE_MS) return Promise.resolve()
+    if (opencodeIds.length === 0) {
+        keysLoaded = true
+        return Promise.resolve()
+    }
+    keysReading = readOpenCodeKeys(opencodeDbPath(), opencodeIds)
+        .then(keys => {
+            opencodeKeys = keys
+        })
+        .catch(e => {
+            // no sqlite3 CLI, or a database that would not answer: each
+            // account still falls back to its auth.json entry
+            warnOnce(`AI usage: could not read OpenCode's credential store: ${e}`)
+        })
+        .finally(() => {
+            keysLoaded = true
+            keysReading = null
+            keysReadAt = Date.now()
+            noteConfigured()
+        })
+    return keysReading
+}
+
+const credOptions: CredentialOptions = {
+    envFile: ENV_FILE,
+    get opencodeKeys() {
+        return opencodeKeys
+    },
+}
 
 // ---------------------------------------------------------------- http
 
@@ -182,6 +242,13 @@ function setProblem(rt: Runtime, problem: AccountProblem | null): void {
     if (!a) return
     rt.current = { ...a, problem }
     rebuild()
+}
+
+/** an account's poll: OpenCode's keys first (shared, and usually already fresh), then the request */
+function poll(rt: Runtime): void {
+    void loadKeys().then(() => {
+        if (!disposed) fetchNow(rt)
+    })
 }
 
 function fetchNow(rt: Runtime): void {
@@ -309,15 +376,18 @@ function seed(rt: Runtime, patch: Partial<AccountUsage>): void {
 }
 
 function pollAll(): void {
-    for (const rt of runtimes) {
-        rt.gate.touch()
-        fetchNow(rt)
-    }
+    void loadKeys().then(() => {
+        if (disposed) return
+        for (const rt of runtimes) {
+            rt.gate.touch()
+            fetchNow(rt)
+        }
+    })
 }
 
 /** every account, bypassing the age gate — for the reset timer, whose whole point is being on time */
 function fetchAll(): void {
-    for (const rt of runtimes) fetchNow(rt)
+    for (const rt of runtimes) poll(rt)
 }
 
 /**
@@ -480,11 +550,18 @@ function loadSnapshot(): AccountUsage[] {
 // -------------------------------------------------------------- startup
 
 let started = false
+let disposed = false
 
-/** from app.tsx, beside the other providers' init(): cached readings first, then the first poll */
-export function init(): void {
+/**
+ * From app.tsx, beside the other providers' init(): OpenCode's keys,
+ * then the cached readings, then the first poll. Async for the key
+ * read; callers don't await it.
+ */
+export async function init(): Promise<void> {
     if (!Config.aiUsage.enabled || started) return
     started = true
+    await loadKeys()
+    if (disposed) return
     for (const a of loadSnapshot()) {
         const rt = byId.get(a.id)
         // an account with no login any more must not linger from its
@@ -498,6 +575,7 @@ export function init(): void {
 // convention for lib modules with long-lived sources (see AGENTS.md);
 // idempotent and safe when the module never started
 export function dispose(): void {
+    disposed = true
     loop.stop()
     if (resetSource) {
         sourceRemove(resetSource)
@@ -513,7 +591,6 @@ registerDispose("aiUsage", dispose)
 // exhausted limit; a row arrives when the limit is reached and leaves
 // when it resets. NOT actionable: nobody is waiting on the user.
 if (Config.aiUsage.enabled) {
-    const configured = runtimes.some(rt => resolveCredential(rt.recipe, credOptions) !== null)
     registerProvider({
         name: "ai_usage",
         iconName: ICON,
@@ -521,8 +598,12 @@ if (Config.aiUsage.enabled) {
         items,
         refresh,
         status,
-        setupHint: configured
-            ? null
-            : "AI usage needs a login: run `opencode auth login` and pick a provider, or set a token in ~/.config/wam-shell/ai-usage.env",
+        // a getter: whether any account is logged in is only known once
+        // OpenCode's credential store has been read (after import)
+        get setupHint() {
+            return configured === false
+                ? "AI usage needs a login: sign in to a provider in its own CLI (`opencode auth login`), or set a token in ~/.config/wam-shell/ai-usage.env"
+                : null
+        },
     } satisfies Provider)
 }

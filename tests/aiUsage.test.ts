@@ -1,7 +1,8 @@
 import GLib from "gi://GLib?version=2.0"
 import Gio from "gi://Gio?version=2.0"
-import { test, eq } from "./framework"
+import { runAsync, test, eq } from "./framework"
 import * as tz from "../src/lib/tz"
+import { execAsync } from "../src/lib/metrics"
 import {
     clamp,
     firstSentence,
@@ -34,7 +35,12 @@ import {
     authHeaders,
     keyFromAuthText,
     keyFromTokenText,
+    openCodeKeysQuery,
+    opencodeAuthPath,
+    opencodeDbPath,
+    parseOpenCodeKeys,
     readOpencodeKey,
+    readOpenCodeKeys,
     resolveCredential,
     urlAllowed,
 } from "../src/lib/aiUsage/credentials"
@@ -774,7 +780,111 @@ test("aiUsage credentials: urlAllowed — HTTPS anywhere, HTTP on loopback only"
     eq(urlAllowed(""), false)
 })
 
-test("aiUsage credentials: precedence env > env file > opencode > token file", () => {
+test("aiUsage credentials: where OpenCode keeps its logins", () => {
+    eq(opencodeDbPath("/data"), "/data/opencode/opencode.db")
+    eq(opencodeAuthPath("/data"), "/data/opencode/auth.json")
+    // both honour XDG_DATA_HOME the way OpenCode does
+    GLib.setenv("XDG_DATA_HOME", "/xdg-data", true)
+    eq(opencodeDbPath(), "/xdg-data/opencode/opencode.db")
+    eq(opencodeAuthPath(), "/xdg-data/opencode/auth.json")
+    GLib.unsetenv("XDG_DATA_HOME")
+})
+
+test("aiUsage credentials: the one query for OpenCode's keys", () => {
+    const sql = openCodeKeysQuery(["zai-coding-plan", "opencode-go"])
+    check(sql.includes("from credential"), "reads the credential table")
+    check(
+        sql.includes("'zai-coding-plan'") && sql.includes("'opencode-go'"),
+        "names the integrations",
+    )
+    check(
+        sql.includes("json_extract(value, '$.type') = 'key'"),
+        "keys only: OAuth logins are not keys",
+    )
+    check(
+        sql.indexOf("coalesce(active, 0) desc") < sql.indexOf("time_created desc"),
+        "the active credential first, then the newest",
+    )
+    // an integration id is data, not SQL: a quote in one cannot end the literal
+    eq(openCodeKeysQuery(["it's"]).includes("'it''s'"), true, "quotes are escaped")
+    check(!openCodeKeysQuery([]).includes("integration_id in"), "no integrations: no filter")
+})
+
+test("aiUsage credentials: the query's rows as a map, first row per integration", () => {
+    const keys = parseOpenCodeKeys(
+        [
+            "opencode-go\tnew-key",
+            "opencode-go\told-key",
+            "zai-coding-plan\tzai-key",
+            "bad",
+            "\tkey-only",
+            "id\t",
+            "",
+        ].join("\n"),
+    )
+    eq(
+        [...keys],
+        [
+            ["opencode-go", "new-key"],
+            ["zai-coding-plan", "zai-key"],
+        ],
+    )
+    eq(parseOpenCodeKeys("").size, 0)
+})
+
+test("aiUsage credentials: OpenCode's database answers a real read-only query", () => {
+    // the sqlite3 CLI is optional on a user's machine; where it is
+    // missing the reader answers {} and accounts fall back to auth.json
+    if (!GLib.find_program_in_path("sqlite3")) return
+    const dir = `${TMP}/ai-usage-ocdb`
+    GLib.mkdir_with_parents(dir, 0o755)
+    const db = `${dir}/opencode.db`
+    // the columns the query names, in the shape OpenCode's schema has them
+    const ddl =
+        "create table credential (id text primary key, integration_id text, label text not null, value text not null, " +
+        "connector_id text, method_id text, active integer, time_created integer, time_updated integer);"
+    const row = (
+        id: string,
+        integration: string,
+        key: string,
+        active: number | null,
+        created: number,
+    ) =>
+        `insert into credential values ('${id}', '${integration}', 'default', '${JSON.stringify({ type: "key", key })}', null, null, ${active}, ${created}, ${created});`
+    const oauth = `insert into credential values ('cred-oauth', 'opencode', 'account', '${JSON.stringify({ type: "oauth", access: "a", refresh: "r", expires: 0 })}', null, 'browser', 1, 30, 30);`
+    const rows =
+        row("cred-old", "opencode-go", "expired-key", 0, 10) +
+        row("cred-new", "opencode-go", "current-key", 1, 20) +
+        row("cred-legacy", "zai-coding-plan", "legacy-key", null, 5) +
+        oauth
+    // the database is created first: runAsync drives each to completion
+    runAsync(execAsync(["sqlite3", db, ddl + rows]))
+    runAsync(
+        readOpenCodeKeys(db, ["opencode-go", "zai-coding-plan", "opencode"]).then(keys => {
+            // the active credential beats the deactivated one, an OAuth
+            // login is not a key, a row from before `active` existed
+            // still reads
+            eq(
+                [...keys],
+                [
+                    ["opencode-go", "current-key"],
+                    ["zai-coding-plan", "legacy-key"],
+                ],
+            )
+        }),
+    )
+    // a database that is not there is not an error
+    runAsync(
+        readOpenCodeKeys(`${dir}/nope.db`, ["opencode-go"]).then(keys => {
+            eq(keys.size, 0)
+        }),
+    )
+    // the owner's file is untouched: read-only means no journal, no WAL
+    eq(GLib.file_test(`${db}-wal`, GLib.FileTest.EXISTS), false)
+    eq(GLib.file_test(`${db}-journal`, GLib.FileTest.EXISTS), false)
+})
+
+test("aiUsage credentials: precedence env > env file > OpenCode's database > auth.json > token file", () => {
     const dir = `${TMP}/ai-usage-creds`
     GLib.mkdir_with_parents(dir, 0o755)
     const opencode = `${dir}/auth.json`
@@ -782,18 +892,19 @@ test("aiUsage credentials: precedence env > env file > opencode > token file", (
     const envFile = `${dir}/ai-usage.env`
     GLib.file_set_contents(
         opencode,
-        JSON.stringify({ mine: { type: "api", key: "from-opencode" } }),
+        JSON.stringify({ mine: { type: "api", key: "from-auth-json" } }),
     )
     GLib.file_set_contents(tokenFile, JSON.stringify({ token: "from-file" }))
-    // 0600, or every read warns about the mode (lib/credentials)
     GLib.file_set_contents(envFile, "AI_USAGE_TEST_KEY=from-env-file\n")
+    // 0600, or every read warns about the mode (lib/credentials)
     Gio.File.new_for_path(envFile).set_attribute_uint32(
         "unix::mode",
         0o600,
         Gio.FileQueryInfoFlags.NONE,
         null,
     )
-    const opts = { envFile, opencodePath: opencode }
+    const dbKeys = new Map([["mine", "from-database"]])
+    const opts = { envFile, opencodePath: opencode, opencodeKeys: dbKeys }
     const recipe: ProviderRecipe = {
         id: "mine",
         name: "mine",
@@ -819,44 +930,44 @@ test("aiUsage credentials: precedence env > env file > opencode > token file", (
         Gio.FileQueryInfoFlags.NONE,
         null,
     )
-    eq(resolveCredential(recipe, opts), { key: "from-opencode", source: "opencode:mine" })
+    // the database outranks the older file: a sign-in made in OpenCode
+    // 2.1+ lands only there
+    eq(resolveCredential(recipe, opts), { key: "from-database", source: "opencode:mine" })
+    // an integration the database does not know falls back to auth.json
+    eq(resolveCredential(recipe, { ...opts, opencodeKeys: new Map() }), {
+        key: "from-auth-json",
+        source: "opencode:mine (auth.json)",
+    })
+    // with the database never read, auth.json is all there is
+    eq(resolveCredential(recipe, { envFile, opencodePath: opencode }), {
+        key: "from-auth-json",
+        source: "opencode:mine (auth.json)",
+    })
+    // and when neither has the integration, the token file
     GLib.file_set_contents(opencode, "{ malformed")
-    eq(resolveCredential(recipe, opts), { key: "from-file", source: tokenFile })
+    eq(resolveCredential(recipe, { ...opts, opencodeKeys: new Map() }), {
+        key: "from-file",
+        source: tokenFile,
+    })
     GLib.unlink(tokenFile)
-    eq(resolveCredential(recipe, opts), null)
+    eq(resolveCredential(recipe, { ...opts, opencodeKeys: new Map() }), null)
     eq(resolveCredential(zai, { envFile: "no-such-file", opencodePath: "no-such-file" }), null)
     // ~ is expanded against HOME
-    eq(
-        resolveCredential(
-            {
-                id: "t",
-                name: "t",
-                url: "https://x.example",
-                auth: "bearer",
-                tokenFile: "~/tilde.json",
-                tokenPath: "token",
-                windows: [],
-            },
-            { envFile: "no-such-file", opencodePath: "no-such-file" },
-        ),
-        null,
-    )
+    const tilde: ProviderRecipe = {
+        id: "t",
+        name: "t",
+        url: "https://x.example",
+        auth: "bearer",
+        tokenFile: "~/tilde.json",
+        tokenPath: "token",
+        windows: [],
+    }
+    eq(resolveCredential(tilde, { envFile: "no-such-file", opencodePath: "no-such-file" }), null)
     GLib.file_set_contents(`${GLib.getenv("HOME")}/tilde.json`, JSON.stringify({ token: "tilde" }))
-    eq(
-        resolveCredential(
-            {
-                id: "t",
-                name: "t",
-                url: "https://x.example",
-                auth: "bearer",
-                tokenFile: "~/tilde.json",
-                tokenPath: "token",
-                windows: [],
-            },
-            { envFile: "no-such-file", opencodePath: "no-such-file" },
-        ),
-        { key: "tilde", source: "~/tilde.json" },
-    )
+    eq(resolveCredential(tilde, { envFile: "no-such-file", opencodePath: "no-such-file" }), {
+        key: "tilde",
+        source: "~/tilde.json",
+    })
     eq(readOpencodeKey(opencode, "mine"), null, "the malformed file from above")
 })
 

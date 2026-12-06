@@ -75,7 +75,11 @@ export interface ProviderRecipe {
     headers?: Record<string, string>
     /** env var, or that key in ~/.config/wam-shell/ai-usage.env */
     tokenEnv?: string
-    /** entry id in OpenCode's auth.json */
+    /**
+     * integration id in OpenCode's credential store — the active key for
+     * it in OpenCode's database (`opencode auth login`, /connect), with
+     * the older auth.json entry as the fallback
+     */
     opencode?: string
     /** a JSON file holding the token, and the path to it inside */
     tokenFile?: string
