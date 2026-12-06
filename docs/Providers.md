@@ -193,4 +193,7 @@ one — and a row leaves when its limit resets. What that changes:
   service to tell, a reached limit is a fact.
 - The row is never `actionable`. Nobody is waiting on the user.
 - Banners come from the module's own transition logic — reached, and
-  reset — under `[ai_usage] notify`, not from arrivals.
+  reset — under `[ai_usage] notify`, not from arrivals. They are raised
+  CRITICAL: a limit lasts hours or days, so the banner stays until it
+  is dismissed, and the banner of the opposite transition is cleared
+  first.

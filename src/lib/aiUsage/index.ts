@@ -1,4 +1,5 @@
 import GLib from "gi://GLib?version=2.0"
+import AstalNotifd from "gi://AstalNotifd?version=0.1"
 import { Accessor, createState, Setter } from "gnim"
 import Config from "../../config"
 import { readFile } from "ags/file"
@@ -7,7 +8,7 @@ import { writeFileAtomic } from "../atomicWrite"
 import { registerDispose } from "../lifecycle"
 import { createPollLoop, createRefreshGate, createSessionHide, openUrl } from "../providerCore"
 import { registerProvider, type Provider, type ProviderItem } from "../notificationProviders"
-import { addProviderPopup } from "../notifd"
+import { addProviderPopup, removePopup } from "../notifd"
 import { sourceRemove, timeoutAdd } from "../metrics"
 import { configHome } from "../paths"
 import { mergeRecipes } from "./recipe"
@@ -527,10 +528,20 @@ function emit(events: Transition[], a: AccountUsage): void {
         // the window may be gone from the reply by the time the event is read
         if (!w || w.kind === "info") continue
         const item = rowItem(a, w, `${rowId(a.id, w.id)}:${e.kind}`, now)
+        // the banner of the OPPOSITE transition is old news now. These
+        // stay up until dismissed, so "reached" could otherwise sit on
+        // screen beside "reset" for as long as the limit lasted
+        removePopup(`${rowId(a.id, w.id)}:${e.kind === "reached" ? "reset" : "reached"}`)
+        // CRITICAL: high priority, and it stays until it is dismissed —
+        // right-click, a swipe, or the click that opens the usage page.
+        // Never folded away, never evicted, and it shows under DND, like
+        // every other critical in this shell. An ordinary banner drains
+        // in five seconds; a limit lasts hours or days
         addProviderPopup(
             e.kind === "reached"
                 ? item
                 : { ...item, summary: `${w.label} reset`, body: "Available again" },
+            AstalNotifd.Urgency.CRITICAL,
         )
     }
 }

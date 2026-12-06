@@ -769,9 +769,12 @@
 #           default 10
 # notify - banners for limit transitions: "off" (default), "reached"
 #          (when a limit is hit), "reached_and_reset" (also when it
-#          lifts). NOT notifications.popup_providers: these are state
-#          changes, not feed arrivals. a shell (re)start never
-#          re-announces a limit that is already reached
+#          lifts). each banner is CRITICAL: high priority, it stays
+#          until dismissed (right-click, a swipe, or the click that
+#          opens the usage page), and it shows under DND. NOT
+#          notifications.popup_providers: these are state changes, not
+#          feed arrivals. a shell (re)start never re-announces a limit
+#          that is already reached
 # on_panel - show the pill on the panel (legacy layout; with [[panel]]
 #            lists, add "ai_usage" to a list instead). default true
 # [ai_usage]

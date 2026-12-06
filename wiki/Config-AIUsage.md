@@ -8,15 +8,15 @@ in the notification center as one row per reached limit.
 
 Section: `[ai_usage]`. Off by default.
 
-| Key                | Type                                          | Default | What it does                                                                                                                                                                          |
-| ------------------ | --------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`          | bool                                          | `false` | Track usage at all. While `false` nothing is armed and no request is sent, and both pills and the pane stay hidden — even when `ai_usage` sits in a `[[panel]]` list                  |
-| `providers`        | list of strings                               | `[]`    | Which accounts to track, by id (see below). Empty = every built-in and `[[ai_usage.provider]]` account that has a login. An account without a login is simply not shown               |
-| `poll_minutes`     | int (minutes)                                 | `5`     | Time between reads; clamped to 1 or more. A window's own reset time also triggers a read, so a reached limit lifts on time. A `429` is honoured for as long as its `Retry-After` says |
-| `warn_percent`     | int (percent)                                 | `30`    | Remaining percentage at or below which a window turns yellow                                                                                                                          |
-| `critical_percent` | int (percent)                                 | `10`    | The same, in red. Must be below `warn_percent`, or both fall back to the defaults                                                                                                     |
-| `notify`           | `"off"` / `"reached"` / `"reached_and_reset"` | `"off"` | Banners for limit transitions: when a limit is hit, and also when it lifts. A shell (re)start never re-announces a limit that is already reached                                      |
-| `on_panel`         | bool                                          | `true`  | Show the pill on the panel (legacy layout; with `[[panel]]` lists, add `"ai_usage"` to a list instead)                                                                                |
+| Key                | Type            | Default | What it does                                                                                                                                                                                                                                                                                                                                                |
+| ------------------ | --------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`          | bool            | `false` | Track usage at all. While `false` nothing is armed and no request is sent, and both pills and the pane stay hidden — even when `ai_usage` sits in a `[[panel]]` list                                                                                                                                                                                        |
+| `providers`        | list of strings | `[]`    | Which accounts to track, by id (see below). Empty = every built-in and `[[ai_usage.provider]]` account that has a login. An account without a login is simply not shown                                                                                                                                                                                     |
+| `poll_minutes`     | int (minutes)   | `5`     | Time between reads; clamped to 1 or more. A window's own reset time also triggers a read, so a reached limit lifts on time. A `429` is honoured for as long as its `Retry-After` says                                                                                                                                                                       |
+| `warn_percent`     | int (percent)   | `30`    | Remaining percentage at or below which a window turns yellow                                                                                                                                                                                                                                                                                                |
+| `critical_percent` | int (percent)   | `10`    | The same, in red. Must be below `warn_percent`, or both fall back to the defaults                                                                                                                                                                                                                                                                           |
+| `notify`           | string          | `"off"` | Banners for limit transitions: when a limit is hit, and also when it lifts. Each is **critical** — high priority, it stays until dismissed (right-click, a swipe, or the click that opens the usage page) and shows under DND; the banner of the opposite transition is cleared first. A shell (re)start never re-announces a limit that is already reached |
+| `on_panel`         | bool            | `true`  | Show the pill on the panel (legacy layout; with `[[panel]]` lists, add `"ai_usage"` to a list instead)                                                                                                                                                                                                                                                      |
 
 ## How it reads
 
@@ -152,4 +152,6 @@ Each window:
   a reply hides its row and logs one warning; the fix is a preset update
   or an overriding block.
 - Banners follow `notify`, not `notifications.popup_providers` — they
-  are state changes, not feed arrivals.
+  are state changes, not feed arrivals. They are critical: they stay
+  until dismissed and show under DND. Muting the provider from its row
+  in the center silences them too.
