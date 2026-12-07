@@ -34,7 +34,11 @@ const rawPlayers = createBinding(mpris, "players")
 // native bridge and KDE's Plasma Browser Integration. Collapsing them
 // is not cosmetic: an undeduped twin looks like "another player
 // started" to the exclusive-pause hook further down, which then pauses
-// the tab out from under itself. Rules and rationale: lib/mprisDedup
+// the tab out from under itself. A name that is no player at all is
+// dropped there too: the `playerctl` daemon's mirror of its active
+// player, which forwards every command to that player — including the
+// Pause this shell sends it when "another player" has started.
+// Rules and rationale: lib/mprisDedup
 export const players = rawPlayers.as(list => (hidePlayers ? [] : dedupePlayers(list)))
 
 /** browsers scrub private-session metadata instead of hiding it: the
