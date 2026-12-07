@@ -45,6 +45,32 @@ To measure a widget without screenshotting it, compare layer geometry
 before and after: `hyprctl layers -j`. The banner drawer opening on hover
 is 85px -> 249px.
 
+    reproduce-387-shadow-player-self-pause.py [--runs N] [--instance NAME]
+
+Does the running shell command a player that joins the session bus already
+Playing while the `playerctl` daemon (playerctld) is up? The daemon's own
+MPRIS name mirrors its active player and forwards every method call to it,
+and astal lists it as a player, so the exclusive-pause hook in lib/mpris
+pauses "another player" that turns out to be the new one's own reflection —
+Telegram videos paused themselves moments after starting and again after
+every resume.
+
+The probe is silent, Telegram-shaped (name owned only while playing, already
+Playing when it appears, a fresh data: thumbnail, Properties answered per
+interface), and logs who commands it. It refuses to run unless every real
+player is paused and the daemon is up; `--instance` targets an isolated
+`wam-shell-test` (boot it from a tree first, see tests/smoke.sh).
+
+Verdicts are D-Bus evidence, not UI guesses: REPRODUCED means a Pause from
+the shell reached the probe, directly or through the daemon.
+
+REPRODUCED 2/2 against master e5f8ec3 and NOT REPRODUCED 0/2 against the fix
+on the same bus, minutes apart, on 2026-12-07. An earlier probe that
+answered GetAll with every property regardless of interface hid the bug
+(it lets the daemon smuggle Identity into the mirror's player-interface
+signal, which twins the mirror with the real player): keep the probe
+spec-conformant.
+
     btpower.ts               bundle it, then run it
 
 The bluetooth power toggle's debounce and its failure path. Bundle with
