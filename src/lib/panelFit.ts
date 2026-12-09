@@ -169,10 +169,10 @@ export function fitPanel(
     let total = slots.reduce((sum, s) => sum + ask(s), 0)
 
     // ---- take back, the reverse of giving up, and only into slack:
-    // whole modules first (they went last), most important first, each
-    // coming back as compact as it left; then decoration, most important
-    // first, a step at a time. Each single thing comes back only if the
-    // panel would still have RESTORE_SLACK to spare
+    // whole modules first (they went last), most important first; then
+    // decoration, most important first, a step at a time. Each single
+    // thing comes back only if the panel would still have RESTORE_SLACK
+    // to spare
     const spare = () => width - RESTORE_SLACK - total
     const takeBack = () => {
         for (const s of [...optional].sort(mostImportantFirst)) {
