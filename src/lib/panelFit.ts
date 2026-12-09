@@ -42,11 +42,11 @@
  *
  * The order is information that is least urgent, and that lives
  * somewhere else too: the title of the focused window (a glance at the
- * window says the same), the network totals, the media controls (the
- * media popup), the stats monitor (the power pane), the prayer pill
- * (its popover), the harvest pill (its popup), the usage pill (its
- * quick settings pane). Each of those is a convenience copy on the bar
- * of something the shell offers elsewhere.
+ * window says the same), the network totals (the power pane), the media
+ * controls (the media popup), the stats monitor (the power pane as
+ * well), the prayer pill (its popover), the harvest pill (its popup),
+ * the usage pill (its quick settings pane). Each of those is a
+ * convenience copy on the bar of something the shell offers elsewhere.
  */
 export const SHED_ORDER = [
     "windowtitle",

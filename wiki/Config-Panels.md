@@ -49,5 +49,5 @@ right = ["stats", "tray"]
   `ai_usage`. Everything else (`osicon`, `workspaces`, `clock`, `tray`,
   `quicksettings`, `language`, `notifications`, `sleeptimer`) is kept
   whatever the width. Each change is logged (`panel: …`). A widget that
-  keeps being set aside is one the panel has no room for: take one
-  further up the order out of the list.
+  keeps being set aside is one the panel has no room for: take a widget
+  out of the list to make room for it.

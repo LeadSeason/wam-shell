@@ -205,8 +205,8 @@ export const SPARKLINE_PX = BARS * SAMPLE_WIDTH + HEAD_MARGIN + STAT_GAP
 /** every sparkline on the panel right now: CPU, RAM, and one per card */
 export const sparklinePx = createComputed(() => (2 + gpuIds().length) * SPARKLINE_PX)
 
-// the sparklines of a monitor nobody asked to compact (the pane's, or a
-// panel that always fits): simply always there
+// the sparklines of a monitor that was given no compact form (a panel
+// that always fits): simply always there
 const ALWAYS: Accessor<boolean> = createState(true)[0]
 
 // One stat: its readout and its own sparkline, in a box of their own.
