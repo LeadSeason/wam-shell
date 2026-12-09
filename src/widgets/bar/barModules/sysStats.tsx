@@ -296,9 +296,13 @@ function Stat({
  * Omitted everywhere else.
  */
 export default function SysStats({ compact }: { compact?: Accessor<number> }) {
-    // this sparkline is on unless the compact form has reached it
+    // this sparkline is on until the compact form reaches it: the first
+    // `compact` of dropOrder are the ones given up. The count is READ,
+    // not peeked — a computed only follows what it calls — and the test
+    // is "has it NOT been reached", which is easy to get upside down:
+    // the manual harness mounts this very widget to check both
     const sparkline = (key: string): Accessor<boolean> =>
-        compact ? createComputed(() => dropOrder().indexOf(key) < compact.peek()) : ALWAYS
+        compact ? createComputed(() => dropOrder().indexOf(key) >= compact()) : ALWAYS
     // republished only when a card appears, vanishes or is renamed, so
     // the For does not tear the stats down and rebuild them once a
     // second the way the old <With value={gpu}> did
