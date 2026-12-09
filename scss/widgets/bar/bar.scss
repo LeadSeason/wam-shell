@@ -307,15 +307,26 @@ window.Bar {
     }
 
     // gap between panel widgets; GTK css has no box spacing, so margins
-    > centerbox > box > *:not(:last-child) {
+    //
+    // Every module sits in a .panelSlot (widgets/bar/panelSlots.tsx —
+    // the slot is what a panel too wide for its output sets aside). The
+    // gap goes on the MODULE inside the slot, never on the slot itself:
+    // a module that is showing nothing of its own (the sleep timer while
+    // none runs, the usage pill until its first reading) is not laid
+    // out, and a margin on the slot would stay behind as a hole. This
+    // outranks the module's own margin rule, exactly as the bare `*`
+    // selector did before slots existed. The last slot in a box is left
+    // alone, so its module keeps whatever margin it declares.
+    .panelSlot:not(:last-child) > * {
         margin-right: s.$bar-widget-spacing;
     }
-    // per-widget spacing: override margins on the widget's class, e.g.
-    // .sysStats { margin-right: 12px; }
-    // classes: .osIcon, workspaces, clock button, .sysStats, .netStats, .sleepTimer,
-    // .trayItem, .QSettings, .keyboardLayout, .swayNC, .media, .harvest, .brightness,
-    // .windowTitle, .batteryPercent, .recordingDot, .tailscaleIndicator, .prayerTimes,
-    // .aiUsage, .cameraDot, .micLive
+    // per-widget spacing: name the slot, e.g.
+    // window.Bar .panelSlot-sysStats:not(:last-child) > * { margin-right: 12px; }
+    // classes: .panelSlot (one per module, as .panelSlot-<name>), .osIcon, workspaces,
+    // clock button, .sysStats, .netStats, .sleepTimer, .trayItem, .QSettings,
+    // .keyboardLayout, .swayNC, .media, .harvest, .brightness, .windowTitle,
+    // .batteryPercent, .recordingDot, .tailscaleIndicator, .prayerTimes, .aiUsage,
+    // .cameraDot, .micLive
 
     // the panel's plain widgets: no frame until the pointer arrives
     clock button,

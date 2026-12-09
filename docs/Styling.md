@@ -217,10 +217,16 @@ Every widget carries a stable CSS class (see the list comment in
 `window.NotificationPopups .popup`, `window.Notifications
 .notification`, `window.QSettings`, `window.MediaPopup`, the OSD, …
 
-Per-widget spacing:
+Each panel widget also sits in a slot: `.panelSlot`, plus
+`.panelSlot-<name>` for the `[[panel]]` entry that put it there
+(`.panelSlot-sysStats`, `.panelSlot-ai_usage`, …). The gap between
+widgets is the widget's own margin, inside its slot.
+
+Per-widget spacing — name the slot, and stay as specific as the rule
+you are overriding:
 
 ```scss
-.sysStats {
+window.Bar .panelSlot-sysStats:not(:last-child) > * {
     margin-right: 12px;
 }
 ```

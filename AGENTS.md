@@ -197,6 +197,24 @@ widget-class list comment in `scss/widgets/bar/bar.scss`.
   pane, check column count and scroll before suspecting bindings —
   a scrolled-out tile and an unbuilt one look identical in a
   screenshot.
+- **A panel is never wider than its output — and no module goes
+  straight into one of the three boxes.** GTK will not shrink a child
+  below its minimum, and a label's or an icon's minimum IS its width, so
+  once the boxes' minimums exceed the output GDK grows the surface's
+  _layout_ size to fit them while the layer shell keeps the surface at
+  the output's width. The bar is then laid out wider than the screen and
+  its END slides off it — bell, language flag, tray — with no error
+  anywhere, whenever a late module arrives (a dGPU waking up adds 136px
+  of stat). `lib/panelFit.ts` decides what a crowded panel gives up
+  (compact forms first, then whole modules per `SHED_ORDER`; controls
+  and indicators never) and `widgets/bar/panelSlots.tsx` applies it
+  after each layout. So a panel module goes through `slot(...)` in
+  `widgets/bar/index.tsx` — which is also the wrapper box a
+  late-resolving module needs, above. A new module that duplicates
+  something the shell offers elsewhere belongs in `SHED_ORDER`; one
+  that must never vanish stays out of it. The gap between widgets is
+  the MODULE's margin, scoped to its slot (bar.scss) — never the
+  slot's, which would outlive a module that hides itself.
 - **No gate compiles the scss. `pnpm verify:scss` does** — run it after
   touching anything under `scss/`. It compiles per theme and loads each
   result through GTK's parser, and treats a dart-sass deprecation as a
