@@ -71,6 +71,31 @@ answered GetAll with every property regardless of interface hid the bug
 signal, which twins the mirror with the real player): keep the probe
 spec-conformant.
 
+    panel-fit.sh             runs itself, in a headless nested sway
+
+The GTK half of lib/panelFit — what keeps a panel wider than its output
+from ending off-screen. The decision has unit tests
+(tests/panelFit.test.ts); what can only be checked here is everything
+GTK is responsible for: that the slots are measured after the layout
+that produced them, that what the fit decides reaches the widgets and
+comes back as what was decided, that the window is never laid out wider
+than its output, and that a take-back really waits out its dwell on a
+real frame clock.
+
+A panel of blocks with widths the script sets, so the numbers mean what
+they say: 2px over costs one sparkline, 39px two, and so on up the
+ladder to whole modules. It parks the panel 3px over the line and moves
+the total 37px either way for 40 seconds — the panel does not move. It
+drives itself and exits with its verdict. Headless, so nothing shows on
+the desktop; the safety structure is tests/nested-sway.sh's.
+
+Its first run found what no unit test could: the dwell was read off the
+clock at each layout, and a panel where nothing ticks lays out exactly
+once after room appears — the take-back was waiting for a wake-up that
+never came. It now asks for one look when its dwell is over.
+
+PASS on 2026-12-09. About three and a half minutes, a dwell waits twice.
+
     btpower.ts               bundle it, then run it
 
 The bluetooth power toggle's debounce and its failure path. Bundle with
