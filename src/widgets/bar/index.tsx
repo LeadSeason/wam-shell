@@ -1,4 +1,5 @@
 import { Astal, Gtk, Gdk } from "ags/gtk4"
+import { createState } from "gnim"
 
 import Config, { PanelConfig } from "../../config"
 import hyprsunset from "../../lib/hyprsunset"
@@ -15,7 +16,7 @@ import WorkspacesExample from "./barModules/workspaces-example"
 import Clock from "./barModules/clock"
 import SwayNC from "./barModules/swayNC"
 import KeyboardLayout from "./barModules/keyboardLayout"
-import SysStats from "./barModules/sysStats"
+import SysStats, { sparklinePx } from "./barModules/sysStats"
 import NetStats from "./barModules/netStats"
 import PrayerTimes from "./barModules/prayerTimes"
 import QSettingsLabel from "./barModules/QSettingsLabel"
@@ -24,6 +25,7 @@ import SleepTimer from "./barModules/sleepTimer"
 import HarvestTimer from "./barModules/harvest"
 import WindowTitle from "./barModules/windowTitle"
 import AiUsage from "./barModules/aiUsage"
+import { panelSlot, usePanelFit, type PanelSlot } from "./panelSlots"
 
 // on_panel: the whole tray on the bar. Otherwise only pinned apps
 // (tray.always_on_panel) show there, the rest stay in quick settings.
@@ -49,48 +51,75 @@ function workspaceWidgetFor(gdkMonitor: Gdk.Monitor, authoritative = false) {
     return <WorkspacesExample />
 }
 
-function moduleFor(name: string, gdkMonitor: Gdk.Monitor) {
+/**
+ * One module of a panel, ready for its slot (panelSlots.tsx): the
+ * widget, and its compact form where it has one. `node: null` is a
+ * module that is switched off — no slot at all.
+ */
+interface Module {
+    node: JSX.Element | null
+    compact?: PanelSlot["compact"]
+}
+
+const plain = (node: JSX.Element | null): Module => ({ node })
+
+// the stats monitor's compact form: no sparklines, the readouts stay.
+// The fit reads the price off the monitor itself, because it changes
+// with the number of cards awake
+function statsModule(): Module {
+    const [compact, setCompact] = createState(false)
+    return {
+        node: <SysStats compact={compact} />,
+        compact: { px: () => sparklinePx.peek(), set: setCompact },
+    }
+}
+
+function workspaceModule(gdkMonitor: Gdk.Monitor, authoritative = false): Module {
+    return plain(workspaceWidgetFor(gdkMonitor, authoritative))
+}
+
+function moduleFor(name: string, gdkMonitor: Gdk.Monitor): Module {
     // panel lists are authoritative: global toggles (stats_on_panel,
     // workspaces.enabled) do not apply here.
     switch (name) {
         case "osicon":
-            return <OSIcon />
+            return plain(<OSIcon />)
         case "workspaces":
-            return workspaceWidgetFor(gdkMonitor, true)
+            return workspaceModule(gdkMonitor, true)
         case "clock":
-            return <Clock />
+            return plain(<Clock />)
         case "stats":
-            return <SysStats />
+            return statsModule()
         case "netstats":
             // enabled=false means "no tracking at all" and wins even
             // over an authoritative panel entry
-            return Config.netstats.enabled ? <NetStats /> : null
+            return plain(Config.netstats.enabled ? <NetStats /> : null)
         case "prayertimes":
             // same rule: enabled=false means the module never starts,
             // panel entry or not
-            return Config.prayerTimes.enabled ? <PrayerTimes /> : null
+            return plain(Config.prayerTimes.enabled ? <PrayerTimes /> : null)
         case "tray":
-            return trayWidget()
+            return plain(trayWidget())
         case "quicksettings":
-            return <QSettingsLabel />
+            return plain(<QSettingsLabel />)
         case "language":
-            return <KeyboardLayout />
+            return plain(<KeyboardLayout />)
         case "notifications":
-            return <SwayNC />
+            return plain(<SwayNC />)
         case "media":
-            return <Media monitor={gdkMonitor} />
+            return plain(<Media monitor={gdkMonitor} />)
         case "sleeptimer":
-            return <SleepTimer />
+            return plain(<SleepTimer />)
         case "harvest":
-            return <HarvestTimer monitor={gdkMonitor} authoritative />
+            return plain(<HarvestTimer monitor={gdkMonitor} authoritative />)
         case "windowtitle":
-            return <WindowTitle monitor={gdkMonitor} />
+            return plain(<WindowTitle monitor={gdkMonitor} />)
         case "ai_usage":
             // enabled = false means nothing is polled at all, so there is
             // no reading to show even for an authoritative panel entry
-            return Config.aiUsage.enabled ? <AiUsage /> : null
+            return plain(Config.aiUsage.enabled ? <AiUsage /> : null)
         default:
-            return null
+            return plain(null)
     }
 }
 
@@ -102,6 +131,18 @@ export default function Bar({
     panel?: PanelConfig
 }) {
     const { TOP, BOTTOM, LEFT, RIGHT } = Astal.WindowAnchor
+
+    // Every module goes into a slot of its own. That is what keeps the
+    // bar on screen when its modules are wider than the output — the
+    // fit sets slots aside, in an order, instead of GTK pushing the end
+    // of the bar past the edge (lib/panelFit.ts, panelSlots.tsx) — and,
+    // as a side effect, the slot is a real box, so a module that
+    // resolves late is appended into it rather than at the end of the
+    // panel box (the late-binding rule in AGENTS.md).
+    const slots: PanelSlot[] = []
+    const slot = (name: string, m: Module) => panelSlot(name, m.node, slots, m.compact)
+    const fit = usePanelFit(slots, gdkMonitor)
+    let content: Gtk.Widget | null = null
 
     // NO `application={app}` — deliberately, and it is load-bearing (#223).
     //
@@ -142,7 +183,12 @@ export default function Bar({
         <window
             visible
             name="bar"
-            $={self => installFrameProbe(self as Gtk.Window)}
+            $={self => {
+                installFrameProbe(self as Gtk.Window)
+                // `content` is set by the centerbox's own $, which ran
+                // when the argument below was built
+                if (content) fit.attach(self as Gtk.Window, content)
+            }}
             class={hyprsunset.outdoor.as(v =>
                 ["Bar", extraClass, floating ? "floating" : "", v ? "outdoor" : ""]
                     .filter(Boolean)
@@ -162,43 +208,49 @@ export default function Bar({
     if (panel) {
         return win(
             (panel.position === "bottom" ? BOTTOM : TOP) | LEFT | RIGHT,
-            <centerbox cssName="centerbox">
-                <box $type="start">{panel.left.map(n => moduleFor(n, gdkMonitor))}</box>
-                <box $type="center">{panel.center.map(n => moduleFor(n, gdkMonitor))}</box>
-                <box $type="end">{panel.right.map(n => moduleFor(n, gdkMonitor))}</box>
+            <centerbox cssName="centerbox" $={self => (content = self as Gtk.Widget)}>
+                <box $type="start">{panel.left.map(n => slot(n, moduleFor(n, gdkMonitor)))}</box>
+                <box $type="center">{panel.center.map(n => slot(n, moduleFor(n, gdkMonitor)))}</box>
+                <box $type="end">{panel.right.map(n => slot(n, moduleFor(n, gdkMonitor)))}</box>
             </centerbox>,
             panel.class,
         )
     }
 
     // legacy layout (no [[panel]] config): the historical arrangement
-    const workspaces = workspaceWidgetFor(gdkMonitor)
-    const tray = trayWidget()
-
     return win(
         TOP | LEFT | RIGHT,
-        <centerbox cssName="centerbox">
+        <centerbox cssName="centerbox" $={self => (content = self as Gtk.Widget)}>
             <box $type="start">
-                <OSIcon />
-                {Config.workspaces.position == "left" && workspaces}
+                {slot("osicon", plain(<OSIcon />))}
+                {Config.workspaces.position == "left" &&
+                    slot("workspaces", workspaceModule(gdkMonitor))}
             </box>
             <box $type="center">
-                <Clock />
-                {Config.harvest.enabled && <HarvestTimer monitor={gdkMonitor} />}
+                {slot("clock", plain(<Clock />))}
+                {Config.harvest.enabled &&
+                    slot("harvest", plain(<HarvestTimer monitor={gdkMonitor} />))}
             </box>
             <box $type="end">
-                <SleepTimer />
-                {Config.quicksettings.statsOnPanel && <SysStats />}
-                {Config.netstats.enabled && Config.netstats.onPanel && <NetStats />}
-                {Config.prayerTimes.enabled && Config.prayerTimes.onPanel && <PrayerTimes />}
-                {Config.media.enabled && <Media monitor={gdkMonitor} />}
-                {Config.aiUsage.enabled && Config.aiUsage.onPanel && <AiUsage />}
-                {Config.tray.position == "left" && tray}
-                <QSettingsLabel />
-                {Config.tray.position == "right" && tray}
-                <KeyboardLayout />
-                <SwayNC />
-                {Config.workspaces.position == "right" && workspaces}
+                {slot("sleeptimer", plain(<SleepTimer />))}
+                {Config.quicksettings.statsOnPanel && slot("stats", statsModule())}
+                {Config.netstats.enabled &&
+                    Config.netstats.onPanel &&
+                    slot("netstats", plain(<NetStats />))}
+                {Config.prayerTimes.enabled &&
+                    Config.prayerTimes.onPanel &&
+                    slot("prayertimes", plain(<PrayerTimes />))}
+                {Config.media.enabled && slot("media", plain(<Media monitor={gdkMonitor} />))}
+                {Config.aiUsage.enabled &&
+                    Config.aiUsage.onPanel &&
+                    slot("ai_usage", plain(<AiUsage />))}
+                {Config.tray.position == "left" && slot("tray", plain(trayWidget()))}
+                {slot("quicksettings", plain(<QSettingsLabel />))}
+                {Config.tray.position == "right" && slot("tray", plain(trayWidget()))}
+                {slot("language", plain(<KeyboardLayout />))}
+                {slot("notifications", plain(<SwayNC />))}
+                {Config.workspaces.position == "right" &&
+                    slot("workspaces", workspaceModule(gdkMonitor))}
             </box>
         </centerbox>,
     )

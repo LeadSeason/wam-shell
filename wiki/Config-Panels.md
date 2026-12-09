@@ -40,3 +40,14 @@ right = ["stats", "tray"]
 - The widget lists are authoritative: a listed widget always renders,
   regardless of global toggles like `stats_on_panel` or
   `workspaces.enabled` — those only apply to the classic layout.
+- A panel never runs off its screen edge. When the listed widgets are
+  wider than the monitor, the bar gives things up until they fit, and
+  takes them back when there is room: the window title keeps
+  shortening as before, the stats monitor drops its sparklines (the
+  numbers stay), then whole widgets are set aside in this order —
+  `windowtitle`, `netstats`, `media`, `stats`, `prayertimes`, `harvest`,
+  `ai_usage`. Everything else (`osicon`, `workspaces`, `clock`, `tray`,
+  `quicksettings`, `language`, `notifications`, `sleeptimer`) is kept
+  whatever the width. Each change is logged (`panel: …`). A widget that
+  keeps being set aside is one the panel has no room for: take a widget
+  out of the list to make room for it.

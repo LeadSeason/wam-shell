@@ -78,9 +78,12 @@ function Graph({
     level,
     height = GRAPH_HEIGHT,
     hexpand = true,
+    shown,
 }: {
     hist: Accessor<{ v: number }[]>
     className: string
+    /** false while the panel shows the monitor in its compact form */
+    shown?: Accessor<boolean>
     /** samples the plot is sized for, filled from the right */
     slots: number
     /** recolors at warn, and also pulses at critical; omitted for the
@@ -95,6 +98,7 @@ function Graph({
     // .warn/.critical), so the whole palette stays in the theme.
     return (
         <Gtk.DrawingArea
+            visible={shown ?? ALWAYS}
             cssClasses={
                 level
                     ? level.as(l => ["statGraph", className, ...(l !== "" ? [l] : [])])
@@ -188,6 +192,23 @@ function Graph({
 const BARS = 16
 const short = (hist: Accessor<{ v: number }[]>) => hist.as(h => h.slice(-BARS))
 
+// The gap between a stat's readout and its sparkline
+const STAT_GAP = 4
+
+// One sparkline and the gap in front of it: what the panel's COMPACT
+// form takes off, per stat. A panel that is wider than its output gives
+// up these first — the numbers carry the information, a sparkline only
+// the trend of the last sixteen seconds — and lib/panelFit needs to
+// know the price without hiding anything to measure it.
+export const SPARKLINE_PX = BARS * SAMPLE_WIDTH + HEAD_MARGIN + STAT_GAP
+
+/** every sparkline on the panel right now: CPU, RAM, and one per card */
+export const sparklinePx = createComputed(() => (2 + gpuIds().length) * SPARKLINE_PX)
+
+// the sparklines of a monitor that was given no compact form (a panel
+// that always fits): simply always there
+const ALWAYS: Accessor<boolean> = createState(true)[0]
+
 // One stat: its readout and its own sparkline, in a box of their own.
 // The panel's 8px rhythm alone left every graph equidistant from the
 // label before it and the label after it, so each sparkline read as
@@ -200,11 +221,13 @@ function Stat({
     label,
     hist,
     level,
+    sparklines,
 }: {
     name: string
     label: Accessor<string>
     hist?: Accessor<{ v: number }[]>
     level?: Accessor<PressureLevel>
+    sparklines?: Accessor<boolean>
 }) {
     const classes = level ? level.as(l => [name, ...(l !== "" ? [l] : [])]) : [name]
     // The block behind the whole stat, flipped on the shared heartbeat.
@@ -234,7 +257,7 @@ function Stat({
         sync()
     }
     return (
-        <box cssClasses={group} spacing={4}>
+        <box cssClasses={group} spacing={STAT_GAP}>
             <label cssClasses={classes} label={label} />
             {hist && (
                 <Graph
@@ -244,13 +267,20 @@ function Stat({
                     level={level}
                     height={GRAPH_HEIGHT}
                     hexpand={false}
+                    shown={sparklines}
                 />
             )}
         </box>
     )
 }
 
-export default function SysStats() {
+/**
+ * `compact` is the panel's pressure valve: while it is true the
+ * sparklines are gone and the readouts stay (lib/panelFit decides
+ * when). Omitted everywhere else.
+ */
+export default function SysStats({ compact }: { compact?: Accessor<boolean> }) {
+    const sparklines = compact?.as(on => !on)
     // republished only when a card appears, vanishes or is renamed, so
     // the For does not tear the stats down and rebuild them once a
     // second the way the old <With value={gpu}> did
@@ -340,8 +370,20 @@ export default function SysStats() {
                     registry.execute(["qsPane", "powerprofiles"], true)
                 })}
             />
-            <Stat name="statCpu" label={cpu.as(v => `CPU ${v}%`)} hist={cpuHist} level={cpuLevel} />
-            <Stat name="statRam" label={ram.as(v => `RAM ${v}%`)} hist={ramHist} level={ramLevel} />
+            <Stat
+                name="statCpu"
+                label={cpu.as(v => `CPU ${v}%`)}
+                hist={cpuHist}
+                level={cpuLevel}
+                sparklines={sparklines}
+            />
+            <Stat
+                name="statRam"
+                label={ram.as(v => `RAM ${v}%`)}
+                hist={ramHist}
+                level={ramLevel}
+                sparklines={sparklines}
+            />
             {/* root-fs fill, beside RAM on purpose: it is the tank swap
             grows into, and a full one is memory pressure's emergency
             arriving by another door. No sparkline — see Stat */}
@@ -365,6 +407,7 @@ export default function SysStats() {
                             })}
                             hist={gpuHistFor(id)}
                             level={gpuLevelFor(id)}
+                            sparklines={sparklines}
                         />
                     )}
                 </For>
