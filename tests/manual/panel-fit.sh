@@ -55,6 +55,20 @@ chmod 700 "$XDG"
 # backend is NOT used, so the host's socket is deliberately not linked in
 [ -S "$HOST_XDG/bus" ] && ln -sfn "$HOST_XDG/bus" "$XDG/bus"
 
+# a config of its own, like tests/smoke.sh: with none, config.ts falls
+# back to ~/.config/wam-shell/config.toml — the developer's real one
+mkdir -p "$RUNDIR/config/wam-shell"
+cat >"$RUNDIR/config/wam-shell/config.toml" <<CFG
+instance_name = "$INSTANCE"
+
+[notifications]
+daemon = "system"
+popups = false
+
+[osd]
+enabled = false
+CFG
+
 cat >"$CONFIG" <<EOF
 create_output
 output HEADLESS-1 resolution 1280x800 position 0,0
@@ -94,12 +108,12 @@ ags bundle --gtk 4 "$ROOT/tests/manual/panel-fit.tsx" "$RUNDIR/panel-fit" >/dev/
     die "could not bundle tests/manual/panel-fit.tsx"
 
 rc=0
-# the harness drives itself for about two minutes: a dwell waits twice
+# the harness drives itself for nearly six minutes: a dwell waits three times
 XDG_RUNTIME_DIR="$XDG" WAYLAND_DISPLAY="$WAYLAND_DISPLAY" SWAYSOCK="$SOCK" \
     DESKTOP_SESSION=sway XDG_CURRENT_DESKTOP=sway \
     XDG_CONFIG_HOME="$RUNDIR/config" XDG_CACHE_HOME="$RUNDIR/cache" \
     WAM_SHELL_DIR="$ROOT" GSK_RENDERER=cairo \
-    timeout 300 "$RUNDIR/panel-fit" >"$RUNDIR/harness.out" 2>"$RUNDIR/harness.err" || rc=$?
+    timeout 480 "$RUNDIR/panel-fit" >"$RUNDIR/harness.out" 2>"$RUNDIR/harness.err" || rc=$?
 
 cat "$RUNDIR/harness.out"
 if grep -qE "JS ERROR|Gjs-CRITICAL|Gtk-CRITICAL" "$RUNDIR/harness.err"; then
