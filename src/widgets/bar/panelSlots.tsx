@@ -1,8 +1,18 @@
 import { Gtk, Gdk } from "ags/gtk4"
 import GLib from "gi://GLib?version=2.0"
 import { onCleanup } from "gnim"
-import { connect, disconnect, idleAdd, sourceRemove } from "../../lib/metrics"
-import { fitPanel, shedRank, sameFit, NOTHING_SET_ASIDE, type FitState } from "../../lib/panelFit"
+import { connect, disconnect, idleAdd, sourceRemove, timeoutAdd } from "../../lib/metrics"
+import {
+    fitPanel,
+    settle,
+    shedRank,
+    sameFit,
+    NOTHING_SET_ASIDE,
+    RESTORE_DWELL_MS,
+    type FitSlot,
+    type FitState,
+    type Pending,
+} from "../../lib/panelFit"
 
 // The GTK half of lib/panelFit: every module of a panel in a slot of
 // its own, and a watcher that measures them after each layout and sets
@@ -25,6 +35,14 @@ import { fitPanel, shedRank, sameFit, NOTHING_SET_ASIDE, type FitState } from ".
 // What it decides is applied from an idle callback, not from inside
 // the layout pass, and the result is a fixed point (lib/panelFit), so
 // the relayout that follows confirms it rather than starting another.
+//
+// It sheds at once and takes back slowly: a take-back only lands once
+// the same one has been proposed for RESTORE_DWELL_MS (lib/panelFit's
+// settle). The dwell is read off the clock at each layout, and a panel
+// where nothing ticks lays out exactly once after the room appears — so
+// a waiting take-back also asks for one look when its dwell is over.
+// That is the only timer here: it exists only while something is
+// waiting to come back.
 
 export interface PanelSlot {
     /** unique per bar: the fit's result is keyed on it */
@@ -33,11 +51,17 @@ export interface PanelSlot {
     name: string
     /** the wrapper; the fit hides it to set the module aside */
     box: Gtk.Box
-    /** the module's compact form, for the few that have one */
+    /** the module's compact form, for the few that have one: so many steps, each worth the same */
     compact?: {
-        /** what the compact form takes off the module's width, in px */
+        /** what one step takes off the module's width, in px */
         px: () => number
-        set: (on: boolean) => void
+        /** how many steps there are, right now: a module's can come and go with its content */
+        steps: () => number
+        /** how many are given up at the moment */
+        get: () => number
+        set: (steps: number) => void
+        /** what a step is, for the log: "stats without 2 sparklines" */
+        unit: string
     }
 }
 
@@ -72,14 +96,29 @@ interface Connectable {
  * and that is not news.
  */
 const reportKey = (s: FitState) =>
-    `${s.hidden.join(",")}|${s.compact.join(",")}|${s.overflow > 0 ? 1 : 0}`
+    `${s.hidden.join(",")}|${Object.keys(s.compact)
+        .sort()
+        .map(id => `${id}=${s.compact[id]}`)
+        .join(",")}|${s.overflow > 0 ? 1 : 0}`
 
 /** one line per change: what the panel set aside, or that it is whole again */
-function describe(state: FitState, room: number, need: number, name: (id: string) => string) {
+function describe(
+    state: FitState,
+    room: number,
+    need: number,
+    slot: (id: string) => PanelSlot | undefined,
+) {
+    const name = (id: string) => slot(id)?.name ?? id
     const parts = [
-        ...state.compact
-            .filter(id => !state.hidden.includes(id))
-            .map(id => `${name(id)} in its compact form`),
+        ...Object.entries(state.compact)
+            .filter(([id]) => !state.hidden.includes(id))
+            .map(([id, n]) => {
+                const unit = slot(id)?.compact?.unit ?? "steps"
+                const all = slot(id)?.compact?.steps() ?? n
+                return n >= all
+                    ? `${name(id)} without its ${unit}`
+                    : `${name(id)} without ${n} of its ${all} ${unit}`
+            }),
         ...state.hidden.map(id => `${name(id)} set aside`),
     ]
     if (parts.length === 0) return "panel: everything fits again"
@@ -100,6 +139,13 @@ export function watchPanelFit(slots: readonly PanelSlot[], monitor: Gdk.Monitor)
     let shown: FitState = NOTHING_SET_ASIDE
     /** what was last said about it, as a reportKey */
     let said = reportKey(shown)
+    /** a take-back, waiting for the room to have lasted */
+    let pending: Pending | null = null
+    /** the look that will be taken when its dwell is over, and for which wait */
+    let dwell = 0
+    let armedFor: Pending | null = null
+    /** the last measurements: what that look is taken against */
+    let last: { room: number; need: number; measured: FitSlot[] } | null = null
     /** decided, not yet applied */
     let job: { state: FitState; report: string } | null = null
     let idle = 0
@@ -132,52 +178,97 @@ export function watchPanelFit(slots: readonly PanelSlot[], monitor: Gdk.Monitor)
         for (let child = s.box.get_first_child(); child; child = child.get_next_sibling()) {
             if (child.get_visible()) width += child.measure(Gtk.Orientation.HORIZONTAL, height)[0]
         }
-        // a compacted module measures short by exactly what that took off
-        if (s.compact && shown.compact.includes(s.id)) width += s.compact.px()
+        // a module that gave up compact steps measures short by exactly
+        // what they took off it
+        if (s.compact) width += s.compact.get() * s.compact.px()
         return width
     }
 
-    const evaluate = (layoutWidth: number) => {
-        if (broken || !panel || layoutWidth <= 0) return
+    /** say an error once and stop: this runs inside GTK's layout phase */
+    const guard = (look: () => void) => {
+        if (broken || !panel) return
         try {
-            measure(layoutWidth)
+            look()
         } catch (e) {
-            // this runs inside GTK's layout phase: an exception here is
-            // printed and the pass goes on — every frame, for as long as
-            // the bar lives. Say it once and leave the panel as it is
+            // an exception here is printed and the pass goes on — every
+            // frame, for as long as the bar lives. Say it once and leave
+            // the panel as it is
             broken = true
             if (watched) off(watched)
+            if (dwell) {
+                sourceRemove(dwell)
+                dwell = 0
+            }
             console.warn("panel: could not measure the panel, leaving it as it is:", e)
         }
     }
 
-    const measure = (layoutWidth: number) => {
-        if (!panel) return
-        const allocation = panel.get_allocation()
-        // what the surface has and the panel doesn't is the panel's own margin (a floating bar)
-        const margin = Math.max(0, layoutWidth - allocation.width)
-        // GDK grows the surface's layout size to the content's minimum, so
-        // the output — not the surface — is what the panel actually has
-        const room = Math.min(layoutWidth, monitor.get_geometry().width) - margin
-        const height = allocation.height > 0 ? allocation.height : -1
-        let need = 0
-        const measured = slots.map(s => {
-            const width = widthOf(s, height)
-            need += width
-            return { id: s.id, keep: shedRank(s.name), width, compactPx: s.compact?.px() ?? 0 }
-        })
-        const next = fitPanel(room, measured, shown)
-        const report = describe(next, room, need, id => slots.find(s => s.id === id)?.name ?? id)
-        // nothing to apply and nothing new to say. While a job is pending
-        // the bar is about to look like THAT, so that is the comparison
-        if (
-            job
-                ? sameFit(job.state, next) && reportKey(job.state) === reportKey(next)
-                : sameFit(shown, next) && said === reportKey(next)
+    /** one look: measure what was laid out, decide, and apply what may land now */
+    const decide = () => {
+        if (!last) return
+        const { room, need, measured } = last
+        // what fitPanel proposes is not always what may land now: a
+        // take-back waits for its dwell, and until then nothing happens
+        const now = GLib.get_monotonic_time() / 1000
+        const { apply: decided, pending: waiting } = settle(
+            shown,
+            fitPanel(room, measured, shown),
+            pending,
+            now,
         )
-            return
-        job = { state: next, report }
+        pending = waiting
+        // a new wait, or none: re-arm the look that ends it, for exactly
+        // as long as it has left
+        if (pending !== armedFor) {
+            if (dwell) sourceRemove(dwell)
+            dwell = 0
+            armedFor = pending
+            if (pending)
+                dwell = timeoutAdd(
+                    "bar:panelFit",
+                    GLib.PRIORITY_DEFAULT,
+                    RESTORE_DWELL_MS - (now - pending.since) + 50,
+                    () => {
+                        dwell = 0
+                        guard(decide)
+                        return GLib.SOURCE_REMOVE
+                    },
+                )
+        }
+        if (!decided || (job && sameFit(job.state, decided))) return
+        job = {
+            state: decided,
+            report: describe(decided, room, need, id => slots.find(s => s.id === id)),
+        }
         if (idle === 0) idle = idleAdd("bar:panelFit", GLib.PRIORITY_HIGH_IDLE, apply)
+    }
+
+    const evaluate = (layoutWidth: number) => {
+        if (layoutWidth <= 0) return
+        guard(() => {
+            if (!panel) return
+            const allocation = panel.get_allocation()
+            // what the surface has and the panel doesn't is the panel's own margin (a floating bar)
+            const margin = Math.max(0, layoutWidth - allocation.width)
+            // GDK grows the surface's layout size to the content's minimum, so
+            // the output — not the surface — is what the panel actually has
+            const room = Math.min(layoutWidth, monitor.get_geometry().width) - margin
+            const height = allocation.height > 0 ? allocation.height : -1
+            let need = 0
+            const measured = slots.map(s => {
+                const width = widthOf(s, height)
+                need += width
+                return {
+                    id: s.id,
+                    keep: shedRank(s.name),
+                    width,
+                    compactPx: s.compact?.px() ?? 0,
+                    compactSteps: s.compact?.steps() ?? 0,
+                }
+            })
+            last = { room, need, measured }
+            decide()
+        })
     }
 
     const apply = () => {
@@ -190,7 +281,7 @@ export function watchPanelFit(slots: readonly PanelSlot[], monitor: Gdk.Monitor)
             for (const s of slots) {
                 const visible = !shown.hidden.includes(s.id)
                 if (s.box.get_visible() !== visible) s.box.set_visible(visible)
-                s.compact?.set(shown.compact.includes(s.id))
+                s.compact?.set(shown.compact[s.id] ?? 0)
             }
             // no relayout to ask for: showing or hiding a slot queues its
             // parent's resize, and that reaches the window from here
@@ -227,10 +318,10 @@ export function watchPanelFit(slots: readonly PanelSlot[], monitor: Gdk.Monitor)
 
     // idempotent, and nothing to do when the bar was never mapped
     const dispose = () => {
-        if (idle) {
-            sourceRemove(idle)
-            idle = 0
-        }
+        for (const source of [idle, dwell]) if (source) sourceRemove(source)
+        idle = 0
+        dwell = 0
+        armedFor = null
         job = null
         const pending = handlers
         handlers = []

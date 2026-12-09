@@ -208,7 +208,13 @@ widget-class list comment in `scss/widgets/bar/bar.scss`.
   of stat). `lib/panelFit.ts` decides what a crowded panel gives up
   (compact forms first, then whole modules per `SHED_ORDER`; controls
   and indicators never) and `widgets/bar/panelSlots.tsx` applies it
-  after each layout. So a panel module goes through `slot(...)` in
+  after each layout. It sheds AT ONCE and takes back only once the room
+  has lasted a minute (`RESTORE_DWELL_MS`): a panel at the edge of its
+  output moves 10–20px per second as its readouts' digits change, and
+  no width band tells that from a module leaving — with 8px and no
+  dwell the sparklines came back 82 times in an evening. A compact
+  form is STEPPED, a step wider than the noise (one sparkline): a new
+  one is a price per step, a step count and a setter. So a panel module goes through `slot(...)` in
   `widgets/bar/index.tsx` — which is also the wrapper box a
   late-resolving module needs, above. A new module that duplicates
   something the shell offers elsewhere belongs in `SHED_ORDER`; one
