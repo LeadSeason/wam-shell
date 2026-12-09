@@ -195,15 +195,31 @@ const short = (hist: Accessor<{ v: number }[]>) => hist.as(h => h.slice(-BARS))
 // The gap between a stat's readout and its sparkline
 const STAT_GAP = 4
 
-// One sparkline and the gap in front of it: what the panel's COMPACT
-// form takes off, per stat. A panel that is wider than its output gives
-// up these first — the numbers carry the information, a sparkline only
-// the trend of the last sixteen seconds — and lib/panelFit needs to
-// know the price without hiding anything to measure it.
+// One sparkline and the gap in front of it: what ONE STEP of the
+// panel's compact form takes off. A panel that is wider than its output
+// gives these up before anything else — the numbers carry the
+// information, a sparkline only the trend of the last sixteen seconds —
+// one at a time, so that a panel 2px over loses one and keeps the other
+// three. lib/panelFit needs the price of a step without hiding anything
+// to measure it.
 export const SPARKLINE_PX = BARS * SAMPLE_WIDTH + HEAD_MARGIN + STAT_GAP
 
-/** every sparkline on the panel right now: CPU, RAM, and one per card */
-export const sparklinePx = createComputed(() => (2 + gpuIds().length) * SPARKLINE_PX)
+/** how many steps the compact form has: CPU, RAM, and one per card */
+export const sparklineCount = createComputed(() => 2 + gpuIds().length)
+
+/**
+ * The order the compact form gives them up in: the cards first, the
+ * last-listed first, then RAM, then CPU. A card that leaves takes its
+ * sparkline out of the order without shifting the others: a step count
+ * of N always means "the first N of this list".
+ */
+const dropOrder = createComputed(() => [
+    ...gpuIds()
+        .map(id => `gpu:${id}`)
+        .reverse(),
+    "ram",
+    "cpu",
+])
 
 // the sparklines of a monitor that was given no compact form (a panel
 // that always fits): simply always there
@@ -275,12 +291,18 @@ function Stat({
 }
 
 /**
- * `compact` is the panel's pressure valve: while it is true the
- * sparklines are gone and the readouts stay (lib/panelFit decides
- * when). Omitted everywhere else.
+ * `compact` is the panel's pressure valve: how many sparklines it has
+ * given up, while the readouts stay (lib/panelFit decides how many).
+ * Omitted everywhere else.
  */
-export default function SysStats({ compact }: { compact?: Accessor<boolean> }) {
-    const sparklines = compact?.as(on => !on)
+export default function SysStats({ compact }: { compact?: Accessor<number> }) {
+    // this sparkline is on until the compact form reaches it: the first
+    // `compact` of dropOrder are the ones given up. The count is READ,
+    // not peeked — a computed only follows what it calls — and the test
+    // is "has it NOT been reached", which is easy to get upside down:
+    // the manual harness mounts this very widget to check both
+    const sparkline = (key: string): Accessor<boolean> =>
+        compact ? createComputed(() => dropOrder().indexOf(key) >= compact()) : ALWAYS
     // republished only when a card appears, vanishes or is renamed, so
     // the For does not tear the stats down and rebuild them once a
     // second the way the old <With value={gpu}> did
@@ -375,14 +397,14 @@ export default function SysStats({ compact }: { compact?: Accessor<boolean> }) {
                 label={cpu.as(v => `CPU ${v}%`)}
                 hist={cpuHist}
                 level={cpuLevel}
-                sparklines={sparklines}
+                sparklines={sparkline("cpu")}
             />
             <Stat
                 name="statRam"
                 label={ram.as(v => `RAM ${v}%`)}
                 hist={ramHist}
                 level={ramLevel}
-                sparklines={sparklines}
+                sparklines={sparkline("ram")}
             />
             {/* root-fs fill, beside RAM on purpose: it is the tank swap
             grows into, and a full one is memory pressure's emergency
@@ -407,7 +429,7 @@ export default function SysStats({ compact }: { compact?: Accessor<boolean> }) {
                             })}
                             hist={gpuHistFor(id)}
                             level={gpuLevelFor(id)}
-                            sparklines={sparklines}
+                            sparklines={sparkline(`gpu:${id}`)}
                         />
                     )}
                 </For>

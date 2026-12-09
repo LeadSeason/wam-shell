@@ -71,6 +71,43 @@ answered GetAll with every property regardless of interface hid the bug
 signal, which twins the mirror with the real player): keep the probe
 spec-conformant.
 
+    panel-fit.sh             runs itself, in a headless nested sway
+
+The GTK half of lib/panelFit — what keeps a panel wider than its output
+from ending off-screen. The decision has unit tests
+(tests/panelFit.test.ts); what can only be checked here is everything
+GTK is responsible for: that the slots are measured after the layout
+that produced them, that what the fit decides reaches the widgets and
+comes back as what was decided, that the window is never laid out wider
+than its output, and that a take-back really waits out its dwell on a
+real frame clock. Rule of thumb it earned: a stand-in for a widget
+proves the machinery, never the widget.
+
+Two panels. The first is blocks with widths the script sets, so the
+numbers mean what they say: 2px over costs one sparkline, 39px two, and
+so on up the ladder to whole modules and back down in the least compact
+form that fits. It parks the panel 3px over the line and moves the
+total 37px either way for 40 seconds — the panel does not move. The
+second mounts the REAL stats monitor, stand-in for nothing, and checks
+that the step count reaches its sparklines: all of them on show to
+begin with, one gone at 2px over, two at 39px, all back after the
+dwell. It drives itself and exits with its verdict. Headless, so
+nothing shows on the desktop; the safety structure is
+tests/nested-sway.sh's.
+
+Each run has found something no unit test could. The first: the dwell
+was read off the clock at each layout, and a panel where nothing ticks
+lays out exactly once after room appears — the take-back was waiting
+for a wake-up that never came. It now asks for one look when its dwell
+is over. The second panel's: the monitor's sparklines PEEKED at the
+step count (a computed follows only what it calls) and had the test
+upside down, so every sparkline was hidden from the moment the bar was
+built — on the developer's own bar, for an evening. The block panel
+had passed the whole time: its monitor is wired by the harness.
+
+PASS on 2026-12-10. About five and a quarter minutes, a dwell waits
+three times.
+
     btpower.ts               bundle it, then run it
 
 The bluetooth power toggle's debounce and its failure path. Bundle with

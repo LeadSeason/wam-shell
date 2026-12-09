@@ -16,7 +16,7 @@ import WorkspacesExample from "./barModules/workspaces-example"
 import Clock from "./barModules/clock"
 import SwayNC from "./barModules/swayNC"
 import KeyboardLayout from "./barModules/keyboardLayout"
-import SysStats, { sparklinePx } from "./barModules/sysStats"
+import SysStats, { SPARKLINE_PX, sparklineCount } from "./barModules/sysStats"
 import NetStats from "./barModules/netStats"
 import PrayerTimes from "./barModules/prayerTimes"
 import QSettingsLabel from "./barModules/QSettingsLabel"
@@ -63,14 +63,20 @@ interface Module {
 
 const plain = (node: JSX.Element | null): Module => ({ node })
 
-// the stats monitor's compact form: no sparklines, the readouts stay.
-// The fit reads the price off the monitor itself, because it changes
-// with the number of cards awake
+// the stats monitor's compact form: its sparklines, one at a time; the
+// readouts stay. The fit reads how many there are off the monitor
+// itself, because that changes with the number of cards awake
 function statsModule(): Module {
-    const [compact, setCompact] = createState(false)
+    const [compact, setCompact] = createState(0)
     return {
         node: <SysStats compact={compact} />,
-        compact: { px: () => sparklinePx.peek(), set: setCompact },
+        compact: {
+            px: () => SPARKLINE_PX,
+            steps: () => sparklineCount.peek(),
+            get: () => compact.peek(),
+            set: setCompact,
+            unit: "sparklines",
+        },
     }
 }
 
