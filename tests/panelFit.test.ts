@@ -260,8 +260,9 @@ test("settle: the readouts moving the panel a few px either way does not flap it
     // The journal of the panel that reported #392, the day the first
     // version shipped: 2049..2056px of widgets one second, under the
     // line the next — 82 take-backs between 17:41 and 23:01, with 8px
-    // of slack and no dwell. A 22px swing, wider than the clock's
-    // digits alone make; the low seconds DO have room for the sparkline back
+    // of slack and no dwell. A 22px swing — the bar had no tabular
+    // digits yet, so the clock's alone made most of it — and the low
+    // seconds DO have room for the sparkline back
     const panel = (need: number) =>
         bar(2).map(s => (s.id === "clock" ? slot("clock", 204 + need - 2152) : s))
     const swing = [2036, 2050, 2030, 2051, 2032, 2049, 2028, 2056, 2040, 2048, 2031, 2052]

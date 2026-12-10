@@ -165,6 +165,24 @@ window.Bar {
         }
     }
 
+    // Tabular digits for every readout that changes every second.
+    //
+    // In a proportional face each digit has its own width — in Adwaita
+    // Sans a 1 is 3px narrower than a 4 at bar size — so a number that
+    // ticked moved whatever sat to its right by a few pixels each
+    // second: the sparkline after a stat, the rate after the stats, and
+    // the panel's total width, which lib/panelFit reads. With tabular
+    // figures a readout changes width only when it gains or loses a
+    // digit. The harvest pill's elapsed time needs no rule: it is set in
+    // the mono face for this very reason.
+    clock-time,
+    clock-date,
+    .sysStats label,
+    .netStats label,
+    .sleepTimer label {
+        font-variant-numeric: tabular-nums;
+    }
+
     // prayer times pill: countdown to the next prayer, today's full
     // timetable in the popover with the next prayer highlighted. Framed
     // like the other popover pills (.media, .harvest)

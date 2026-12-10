@@ -26,16 +26,18 @@
 // `overflow` says by how much; the bar is then off-screen at the end
 // exactly as before, which nothing short of removing a module can fix.
 //
-// IT SETTLES. A panel at the edge of its output is not a fixed size: a
-// readout that changes every second moves it as its digits change, by
-// more than a pixel at a time in a proportional face (the clock's time
-// alone is 13px wider at 22:44:44 than at 22:11:11). So the panel sheds
-// AT ONCE — it must never be over — and takes back only when the room
-// has lasted: into RESTORE_SLACK of spare width, and only once that
-// same proposal has stood for RESTORE_DWELL_MS (settle). What tells a
-// readout's digits from a card going to sleep is not how far the panel
-// moves but for how long: jitter alternates every second, a sleeping
-// card stays asleep for minutes. The first version had 8px of slack and
+// IT SETTLES. A panel at the edge of its output is not a fixed size. A
+// readout that changes every second moves it whenever it gains or loses
+// a digit — and it used to move far more often than that: in a
+// proportional face every digit has its own width, and before the bar's
+// readouts took tabular digits (bar.scss) the clock's time alone was
+// 13px wider at 22:44:44 than at 22:11:11. So the panel sheds AT ONCE
+// — it must never be over — and takes back only when the room has
+// lasted: into RESTORE_SLACK of spare width, and only once that same
+// proposal has stood for RESTORE_DWELL_MS (settle). What tells a
+// readout changing from a card going to sleep is not how far the panel
+// moves but for how long: a readout's new width is gone again in
+// seconds, a sleeping card stays asleep for minutes. The first version had 8px of slack and
 // nothing else; on the panel that reported #392 its sparklines were
 // handed back 82 times between 17:41 and 23:01 on its first day.
 //
@@ -74,11 +76,12 @@ export function shedRank(name: string): number {
 
 /**
  * Spare room, in px, the panel needs before it proposes to take
- * anything back. A readout going 9% → 10% is 6px and a GPU readout with
- * a two-decimal temperature swings 16px between one second and the
- * next, so the 8px of the first version was inside the noise; this is
- * clear of one readout's worth. On its own a band this wide would not
- * stop the flicker — only delay it — which is what the dwell is for.
+ * anything back. A readout going 9% → 10% is 8px on the bar. With
+ * proportional digits — which the bar's readouts still had when this
+ * was 8px — a GPU readout with a two-decimal temperature swung 16px
+ * between one second and the next, and 8px was inside that noise. On
+ * its own a band this wide would not have stopped the flicker, only
+ * delayed it, which is what the dwell is for.
  */
 export const RESTORE_SLACK = 16
 
@@ -90,11 +93,11 @@ export const RESTORE_SLACK = 16
  * next take: 3, 5, 11 and 25 seconds at a stretch while the readouts
  * moved (the panel came back to the very width it had left), 54
  * seconds once, and 67 seconds and five minutes when something real
- * had closed. Readouts hold a low width for most of a minute at a time
- * — a clock showing 11:11 is narrower than one showing 44:44 — so the
- * dwell is a minute: past everything in that journal that was not a
- * real change, and short enough that room which is real is not long
- * missed.
+ * had closed. That journal predates tabular digits on the bar, when a
+ * clock showing 11:11 was narrower than one showing 44:44 for most of
+ * a minute at a time. The dwell stays at a minute: a readout that
+ * gains a digit drops it again just as quickly, and a minute is still
+ * short enough that room which is real is not long missed.
  */
 export const RESTORE_DWELL_MS = 60_000
 
