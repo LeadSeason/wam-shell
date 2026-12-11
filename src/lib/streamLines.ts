@@ -64,23 +64,33 @@ export function streamLines(
     }
     streamedChildren.add(proc)
 
-    // one pump per pipe; onExit fires when the LAST closes — a process
-    // that wrote its final stdout and still holds stderr open (or vice
-    // versa) has not exited yet
+    // one pump per pipe; the exit is reported when the LAST closes — a
+    // process that wrote its final stdout and still holds stderr open
+    // (or vice versa) has not exited yet
     let open = mergeStderr ? 2 : 1
     const done = () => {
-        if (--open === 0) {
-            streamedChildren.delete(proc)
+        if (--open !== 0) return
+        // A closed pipe is not a reaped process. get_successful()
+        // asserts `pid == 0` — which only a completed g_subprocess_wait*
+        // guarantees — and returns FALSE when it does not hold, with a
+        // log line instead of an exception, so a healthy child looked
+        // like a failure on every exit (#393). Wait first, then read
+        // the status.
+        proc.wait_async(null, (_src, res) => {
             let ok = false
             try {
-                // joins first: safe even if the process outlived its
-                // pipes by a beat
-                ok = proc.get_successful()
-            } catch {
-                // status unobtainable — treat as failure
+                // false = the wait did not complete (cancelled); the
+                // process then has not been reaped and the status would
+                // assert, so leave it as a failure
+                if (proc.wait_finish(res)) ok = proc.get_successful()
+            } catch (e) {
+                console.warn(`streamLines: wait failed for "${argv[0]}":`, e)
             }
+            // only now is the child reaped: until this point a shutdown
+            // must still be able to force_exit it
+            streamedChildren.delete(proc)
             onExit(ok)
-        }
+        })
     }
     const pump = (pipe: Gio.InputStream | null) => {
         if (!pipe) {

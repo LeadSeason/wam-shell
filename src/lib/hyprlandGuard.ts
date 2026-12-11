@@ -1,5 +1,6 @@
 import AstalHyprland from "gi://AstalHyprland"
 import { hyprlandIpcUp } from "./hyprlandIpc"
+import { quietAstalHyprlandMonitorAssertions } from "./astalHyprlandNoise"
 
 // The one door to AstalHyprland. Every get_default() call site goes
 // through here.
@@ -24,6 +25,11 @@ let cached: AstalHyprland.Hyprland | null = null
 export function getHyprland(): AstalHyprland.Hyprland | null {
     if (cached !== null) return cached
     if (!hyprlandIpcUp()) return null
+    // before the singleton is built: its constructor syncs every
+    // monitor, and that is where the upstream assertion first fires
+    // (#389). Installed only on this path, so a shell without Hyprland
+    // never touches the log handler.
+    quietAstalHyprlandMonitorAssertions()
     cached = AstalHyprland.get_default()
     return cached
 }
