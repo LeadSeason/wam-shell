@@ -34,6 +34,7 @@ import {
     DISK_USED_WARN,
     DISK_USED_CRIT,
     sumDiskSectors,
+    twoDigitForm,
 } from "../src/lib/sysstats"
 
 test("formatRate: bytes below 1 KiB stay in B/s", () => {
@@ -611,4 +612,22 @@ test("ramStalledText: quotes the rounded figure from elevated upward", () => {
     eq(ramStalledText(4.4), "stalled 4%") // rounding matches the warning card
     eq(ramStalledText(5), "stalled 5%") // the band the card fires in, still quoted
     eq(ramStalledText(25), "stalled 25%")
+})
+
+test("twoDigitForm: every reading grown to two digits, fractions kept", () => {
+    eq(twoDigitForm("CPU 8%"), "CPU 99%")
+    eq(twoDigitForm("CPU 12%"), "CPU 12%")
+    eq(twoDigitForm("CPU 100%"), "CPU 100%")
+    eq(twoDigitForm("DISK 7%"), "DISK 99%")
+    eq(twoDigitForm("AMD 0% 36°C"), "AMD 99% 36°C") // two digits keep their own: any two are as wide
+    eq(twoDigitForm("AMD 0% 5°C"), "AMD 99% 99°C")
+    eq(twoDigitForm("NV 61% 55.56°C"), "NV 61% 55.56°C")
+    eq(twoDigitForm("NV 0% 42.93°C"), "NV 99% 42.93°C")
+})
+
+test("twoDigitForm: a digit that is part of a name is not a reading", () => {
+    // the tag of a card on a box with two from one vendor
+    eq(twoDigitForm("GPU0 1% 9°C"), "GPU0 99% 99°C")
+    eq(twoDigitForm("GPU1 5% 100°C"), "GPU1 99% 100°C")
+    eq(twoDigitForm("GPU2"), "GPU2")
 })

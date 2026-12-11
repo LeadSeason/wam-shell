@@ -49,7 +49,9 @@ right = ["stats", "tray"]
   (`osicon`, `workspaces`, `clock`, `tray`, `quicksettings`, `language`,
   `notifications`, `sleeptimer`) is kept whatever the width. It gives
   things up at once and takes them back once the panel has had room
-  for them for a minute — readouts change width when they gain a digit,
-  and a bar at the edge of its screen should not flicker with them. Each change is logged (`panel: …`). A widget that
+  for them for a minute: the panel's width still moves when a widget
+  appears or a readout outgrows the room it holds (a percentage
+  reaching 100), and a bar at the edge of its screen should not flicker
+  with what still does. Each change is logged (`panel: …`). A widget that
   keeps being set aside is one the panel has no room for: take a widget
   out of the list to make room for it.

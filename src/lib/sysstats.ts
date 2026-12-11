@@ -1089,6 +1089,29 @@ export function formatPanelGpu(tag: string, busy: number | null, temp: number | 
     return parts.join(" ")
 }
 
+/**
+ * The same readout with every reading grown to two digits: the widest
+ * it shows while a percentage is under 100. "CPU 8%" takes the shape
+ * of "CPU 99%", "NV 0% 42.93°C" that of "NV 99% 42.93°C". A digit that
+ * is part of a name ("GPU0") is not a reading and is left alone.
+ *
+ * Digits are tabular on the bar (bar.scss), so any digit is every
+ * digit's width, and this measured once in a label's own font is that
+ * label's minimum width (sysStats.tsx): a percentage going 8 → 12 then
+ * changes what the label says, and not where its sparkline sits.
+ *
+ * Pure, exported for tests.
+ */
+export function twoDigitForm(text: string): string {
+    return text.replace(/(?<![\p{L}])(\d+)(\.\d+)?/gu, (_m, whole: string, frac?: string) => {
+        // any two digits are as wide as each other here, so a one-digit
+        // reading is simply given the shape of 99; a reading that is
+        // already two digits or more keeps its own
+        const shape = whole.length < 2 ? "99" : whole
+        return shape + (frac ?? "")
+    })
+}
+
 // /proc/stat: user nice system idle iowait irq softirq steal
 let prevCpu: { idle: number; total: number } | null = null
 async function readCpu(): Promise<number> {

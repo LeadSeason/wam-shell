@@ -30,9 +30,11 @@ import {
     swapSize,
     SWAP_NOISE_BPS,
     loadAvg,
+    twoDigitForm,
 } from "../../../lib/sysstats"
 import type { PressureLevel } from "../../../lib/sysstats"
 import CommandRegistry from "../../../lib/requestHandler"
+import { connect, disconnect } from "../../../lib/metrics"
 import { pressable } from "../../pressable"
 
 const registry = CommandRegistry.get_default()
@@ -225,6 +227,36 @@ const dropOrder = createComputed(() => [
 // that always fits): simply always there
 const ALWAYS: Accessor<boolean> = createState(true)[0]
 
+/**
+ * A readout's slot: its minimum width, set to the width of the widest
+ * text it normally shows (twoDigitForm) — measured in its own font,
+ * because GTK's own character-count estimate is 10–20px generous on a
+ * string like "NV 0% 42.93°C", and this bar has no such room to spare.
+ *
+ * Measured on map, not when the label is built: at `$` time it has no
+ * parent, and its stylesheet style is not computed before its first
+ * layout — a slot measured there would be sized for the default font,
+ * not the bar's small one. That costs one relayout after the first
+ * frame. Each change of the label's text measures again (a few tens of
+ * microseconds; a card's tag going "GPU" → "AMD", or a temperature
+ * gaining a decimal, is a different widest text), which is also how a
+ * reloaded stylesheet with another font finds the slots. What cannot
+ * be used: `css-changed` is a class vfunc in GTK 4, not a signal.
+ */
+function pinReadout(self: Gtk.Label) {
+    const pin = () => {
+        const probe = self.create_pango_layout(twoDigitForm(self.get_label()))
+        // the label's own attributes carry its font, and the bar's
+        // tabular digits with it — without them the probe would be
+        // measured in proportional figures
+        probe.set_attributes(self.get_layout().get_attributes())
+        // -1: the height is not this slot's business
+        self.set_size_request(probe.get_pixel_size()[0], -1)
+    }
+    const handlers = [connect(self, "map", pin), connect(self, "notify::label", pin)]
+    onCleanup(() => handlers.forEach(id => disconnect(self, id)))
+}
+
 // One stat: its readout and its own sparkline, in a box of their own.
 // The panel's 8px rhythm alone left every graph equidistant from the
 // label before it and the label after it, so each sparkline read as
@@ -274,7 +306,7 @@ function Stat({
     }
     return (
         <box cssClasses={group} spacing={STAT_GAP}>
-            <label cssClasses={classes} label={label} />
+            <label cssClasses={classes} label={label} $={pinReadout} />
             {hist && (
                 <Graph
                     hist={short(hist)}
