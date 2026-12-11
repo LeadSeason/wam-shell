@@ -71,6 +71,27 @@ answered GetAll with every property regardless of interface hid the bug
 signal, which twins the mirror with the real player): keep the probe
 spec-conformant.
 
+    reproduce-388-dbusmenu-layout-uaf.js [error|malformed]
+
+Does the tray's DBusMenu importer (libappmenu-glib-translator) survive the
+menu updates the shell actually sees? The shell died in its layout parser
+ten times in one day, always the same stack: a GetLayout that failed while
+the importer's 100 ms parse idle was armed left `current_layout` pointing
+at a variant its own `g_autoptr` had just freed, and the idle parsed that
+memory. The `error` scenario (default) drives exactly that sequence; the
+`malformed` one feeds Proton VPN's serialisation, where the layout child is
+`(ia{sv}a(ia{sv}av))` instead of `(ia{sv}av)`, which used to iterate an
+uninitialized `cprops` and now merely warns.
+
+    dbus-run-session -- gjs -m tests/manual/reproduce-388-dbusmenu-layout-uaf.js
+
+It talks to the importer directly — no shell, no compositor, no live tray —
+so it is safe to run at any time. SURVIVED / exit 0 means fixed;
+SIGSEGV/SIGABRT (139/134) means the installed library is still vulnerable.
+A stock 25.04-128 build (2026-11-17) dies in the `error` scenario, and in
+`malformed` before the local item-variant guard; 26.11.1.r121 (upstream
+f996ac1 plus the local guards) survives both.
+
     panel-fit.sh             runs itself, in a headless nested sway
 
 The GTK half of lib/panelFit — what keeps a panel wider than its output
