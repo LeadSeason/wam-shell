@@ -1090,20 +1090,47 @@ export function formatPanelGpu(tag: string, busy: number | null, temp: number | 
 }
 
 /**
+ * A reading on the panel: a run of digits with its fraction. A digit
+ * that is part of a name ("GPU0") is not one — the run must not follow
+ * a letter.
+ */
+const READING = /(?<![\p{L}])(\d+)(\.\d+)?/gu
+
+/** U+2007 FIGURE SPACE: defined as wide as a digit — and measured so in
+ * the bar's face, to the last of Pango's 1/1024 px */
+const FIGURE_SPACE = "\u2007"
+
+/**
+ * The readout as the bar shows it: a one-digit reading preceded by a
+ * figure space, so a number sits in a column two digits wide. "CPU 8%"
+ * reads "CPU ␣8%" and is as wide as "CPU 12%": the name, the unit and
+ * the sparkline after it each keep their place, and only the digit
+ * changes. The slot (pinReadout, sysStats.tsx) keeps the label's width;
+ * this keeps the text's place inside it — centred in a slot, a readout
+ * gaining a digit slid half a digit to the left, and took its unit as
+ * far to the right.
+ *
+ * Pure, exported for tests.
+ */
+export function padReadings(text: string): string {
+    return text.replace(READING, (m, whole: string) => (whole.length === 1 ? FIGURE_SPACE + m : m))
+}
+
+/**
  * The same readout with every reading grown to two digits: the widest
  * it shows while a percentage is under 100. "CPU 8%" takes the shape
- * of "CPU 99%", "NV 0% 42.93°C" that of "NV 99% 42.93°C". A digit that
- * is part of a name ("GPU0") is not a reading and is left alone.
+ * of "CPU 99%", "NV 0% 42.93°C" that of "NV 99% 42.93°C".
  *
  * Digits are tabular on the bar (bar.scss), so any digit is every
- * digit's width, and this measured once in a label's own font is that
- * label's minimum width (sysStats.tsx): a percentage going 8 → 12 then
- * changes what the label says, and not where its sparkline sits.
+ * digit's width, and this measured in a label's own font is that
+ * label's minimum width (sysStats.tsx) — the floor under the column
+ * padReadings lays out, for a face whose figure space is not its
+ * digit's width.
  *
  * Pure, exported for tests.
  */
 export function twoDigitForm(text: string): string {
-    return text.replace(/(?<![\p{L}])(\d+)(\.\d+)?/gu, (_m, whole: string, frac?: string) => {
+    return text.replace(READING, (_m, whole: string, frac?: string) => {
         // any two digits are as wide as each other here, so a one-digit
         // reading is simply given the shape of 99; a reading that is
         // already two digits or more keeps its own

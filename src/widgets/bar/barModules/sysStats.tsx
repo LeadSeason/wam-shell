@@ -31,6 +31,7 @@ import {
     SWAP_NOISE_BPS,
     loadAvg,
     twoDigitForm,
+    padReadings,
 } from "../../../lib/sysstats"
 import type { PressureLevel } from "../../../lib/sysstats"
 import CommandRegistry from "../../../lib/requestHandler"
@@ -228,10 +229,14 @@ const dropOrder = createComputed(() => [
 const ALWAYS: Accessor<boolean> = createState(true)[0]
 
 /**
- * A readout's slot: its minimum width, set to the width of the widest
- * text it normally shows (twoDigitForm) — measured in its own font,
+ * A readout's slot: its minimum width — the wider of the text it shows
+ * and of its two-digit form (twoDigitForm) — measured in its own font,
  * because GTK's own character-count estimate is 10–20px generous on a
  * string like "NV 0% 42.93°C", and this bar has no such room to spare.
+ *
+ * What it shows is the padded readout (padReadings), already as wide as
+ * its two-digit form wherever a figure space is its digit's width; the
+ * floor is what holds the width in a face where it is not.
  *
  * Measured on map, not when the label is built: at `$` time it has no
  * parent, and its stylesheet style is not computed before its first
@@ -242,16 +247,26 @@ const ALWAYS: Accessor<boolean> = createState(true)[0]
  * gaining a decimal, is a different widest text), which is also how a
  * reloaded stylesheet with another font finds the slots. What cannot
  * be used: `css-changed` is a class vfunc in GTK 4, not a signal.
+ *
+ * `raw` is the readout before its padding: the two-digit form is taken
+ * from it, not from the padded text on the label.
  */
-function pinReadout(self: Gtk.Label) {
-    const pin = () => {
-        const probe = self.create_pango_layout(twoDigitForm(self.get_label()))
-        // the label's own attributes carry its font, and the bar's
-        // tabular digits with it — without them the probe would be
-        // measured in proportional figures
+function pinReadout(self: Gtk.Label, raw: Accessor<string>) {
+    const width = (text: string) => {
+        const probe = self.create_pango_layout(text)
+        // the label's own layout attributes carry the bar's tabular
+        // digits — GTK applies font-variant-numeric to a label's LAYOUT,
+        // not to its widget, so a layout made without them is measured
+        // in proportional figures, a few pixels narrow
         probe.set_attributes(self.get_layout().get_attributes())
+        return probe.get_pixel_size()[0]
+    }
+    const pin = () => {
         // -1: the height is not this slot's business
-        self.set_size_request(probe.get_pixel_size()[0], -1)
+        self.set_size_request(
+            Math.max(width(self.get_label()), width(twoDigitForm(raw.peek()))),
+            -1,
+        )
     }
     const handlers = [connect(self, "map", pin), connect(self, "notify::label", pin)]
     onCleanup(() => handlers.forEach(id => disconnect(self, id)))
@@ -278,6 +293,12 @@ function Stat({
     sparklines?: Accessor<boolean>
 }) {
     const classes = level ? level.as(l => [name, ...(l !== "" ? [l] : [])]) : [name]
+    // shown in a column two digits wide: a one-digit reading is padded
+    // (padReadings) and the label starts at its left edge — a Gtk.Label
+    // centres by default, which would slide the whole readout by half a
+    // digit instead — so the name, the unit and the sparkline after it
+    // each keep their place while the digits change
+    const shown = label.as(padReadings)
     // The block behind the whole stat, flipped on the shared heartbeat.
     // It inverts readout AND sparkline together, so what flashes is one
     // object rather than two things blinking near each other.
@@ -306,7 +327,12 @@ function Stat({
     }
     return (
         <box cssClasses={group} spacing={STAT_GAP}>
-            <label cssClasses={classes} label={label} $={pinReadout} />
+            <label
+                cssClasses={classes}
+                label={shown}
+                xalign={0}
+                $={self => pinReadout(self, label)}
+            />
             {hist && (
                 <Graph
                     hist={short(hist)}

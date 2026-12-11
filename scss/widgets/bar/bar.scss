@@ -173,10 +173,10 @@ window.Bar {
     // second: the sparkline after a stat, the rate after the stats, and
     // the panel's total width, which lib/panelFit reads. With tabular
     // figures a readout changes width only when it gains or loses a
-    // digit — and the stats readouts hold the width of their two-digit
-    // form besides (pinReadout, sysStats.tsx), so a percentage going
-    // 8 → 12 moves nothing at all. The harvest pill's elapsed time needs
-    // no rule: it is set in the mono face for this very reason.
+    // digit — and the stats readouts show a number in a column two
+    // digits wide besides (padReadings, sysStats.ts), so a percentage
+    // going 8 → 12 moves nothing at all. The harvest pill's elapsed time
+    // needs no rule: it is set in the mono face for this very reason.
     clock-time,
     clock-date,
     .sysStats label,

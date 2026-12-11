@@ -92,8 +92,11 @@ second mounts the REAL stats monitor, stand-in for nothing, and checks
 that the step count reaches its sparklines: all of them on show to
 begin with, one gone at 2px over, two at 39px, all back after the
 dwell. It is also given the bar's type for the monitor (small, tabular
-digits), and checks the readouts' slots: each exactly as wide as its
-two-digit form, a one-digit reading holding the room of two. It drives itself and exits with its verdict. Headless, so
+digits), and checks the readouts' columns on it: a one-digit reading as
+wide as a two-digit one (its figure space a digit's width in that face),
+each readout exactly as wide as its two-digit form, a one-digit reading
+filling it from the left edge. It drives itself and exits with its
+verdict. Headless, so
 nothing shows on the desktop; the safety structure is
 tests/nested-sway.sh's.
 
@@ -106,11 +109,16 @@ step count (a computed follows only what it calls) and had the test
 upside down, so every sparkline was hidden from the moment the bar was
 built — on the developer's own bar, for an evening. The block panel
 had passed the whole time: its monitor is wired by the harness. Then
-the readouts' slots: a hook on a signal that does not exist
+the readouts' columns: a hook on a signal that does not exist
 (`css-changed` is a class vfunc in GTK 4) and a setter GJS spells as a
-method — either would have kept the bar from building at all. A harness
-that dies quietly just idles to the runner's timeout, so it now prints
-what killed it and fails.
+method — either would have kept the bar from building at all — and a
+slot that kept the graph still while the readout's text slid inside it,
+because a Gtk.Label centres in the room it is given; the column checks
+rule that out. (The tabular check puts the label's own layout
+attributes on its probe because that is where GTK 4 applies the tabular
+digits: a layout made without them measures proportional ones.) A
+harness that dies quietly just idles to the runner's timeout, so it now
+prints what killed it and fails.
 
 PASS on 2026-12-11. About five and a quarter minutes, a dwell waits
 three times.
