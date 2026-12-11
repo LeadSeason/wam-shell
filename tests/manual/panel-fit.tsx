@@ -30,11 +30,13 @@ import GLib from "gi://GLib?version=2.0"
 import { createRoot, createState, createComputed, type Accessor } from "gnim"
 import { panelSlot, usePanelFit, type PanelSlot } from "../../src/widgets/bar/panelSlots"
 import SysStats, { SPARKLINE_PX, sparklineCount } from "../../src/widgets/bar/barModules/sysStats"
-import { twoDigitForm } from "../../src/lib/sysstats"
+import { twoDigitForm, padReadings } from "../../src/lib/sysstats"
 import { RESTORE_DWELL_MS } from "../../src/lib/panelFit"
 
 const STEP = 38
 const STEPS = 4
+/** U+2007, as padReadings puts before a one-digit reading */
+const FIGURE = "\u2007"
 const STATS_MIN = 100
 
 const [tray, setTray] = createState(100)
@@ -373,27 +375,44 @@ async function main() {
         return probe.get_pixel_size()[0]
     }
     const slot = (label: Gtk.Label) => label.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
+    /** what a readout says before its padding */
+    const raw = (label: Gtk.Label) => label.get_label()!.replaceAll(FIGURE, "")
     const cpuLabel = readouts.find(l => l.has_css_class("statCpu"))!
     check(
         "digits are tabular in a readout's own font: 'CPU 1%' is as wide as 'CPU 8%'",
         inFontOf(cpuLabel, "CPU 1%") === inFontOf(cpuLabel, "CPU 8%"),
         `${inFontOf(cpuLabel, "CPU 1%")}px vs ${inFontOf(cpuLabel, "CPU 8%")}px`,
     )
+    // THE COLUMN. A one-digit reading is shown with a figure space
+    // before it (padReadings), and in this face that is a digit's width:
+    // the name, the unit and the sparkline after it keep their places
+    // while the digits change. A face where it is not would say so here
+    const column = readouts.filter(
+        l => inFontOf(l, padReadings("CPU 3%")) !== inFontOf(l, "CPU 33%"),
+    )
+    check(
+        "a one-digit reading is as wide as a two-digit one: 'CPU ␣3%' = 'CPU 33%'",
+        readouts.length >= 3 && column.length === 0,
+        `${inFontOf(cpuLabel, padReadings("CPU 3%"))}px vs ${inFontOf(cpuLabel, "CPU 33%")}px`,
+    )
     // the slot equals the two-digit width in the label's STYLED font —
     // one measured before the first layout would be the default font's
-    const wrong = readouts.filter(l => slot(l) !== inFontOf(l, twoDigitForm(l.get_label()!)))
+    // — and is no wider: the padding already fills it
+    const wrong = readouts.filter(l => slot(l) !== inFontOf(l, twoDigitForm(raw(l))))
     check(
         `${readouts.length} readouts, each exactly as wide as its two-digit form and no wider`,
         readouts.length >= 3 && wrong.length === 0,
-        wrong.map(l => `"${l.get_label()}": ${slot(l)}px`).join("; "),
+        wrong.map(l => `"${raw(l)}": ${slot(l)}px`).join("; "),
     )
-    // the monitor starts on single digits ("CPU 0%"), and those hold the
-    // room of two — or a percentage going 8 → 12 would move its sparkline
-    const single = readouts.filter(l => twoDigitForm(l.get_label()!) !== l.get_label())
+    // the monitor starts on single digits ("CPU 0%"), and those fill
+    // their column from its left edge — centred, the readout would slide
+    // by half a digit all the same
+    const single = readouts.filter(l => l.get_label()!.includes(FIGURE))
     check(
-        `a one-digit reading holds the room of two (${single.length} showing one)`,
-        single.length > 0 && single.every(l => slot(l) > l.get_layout().get_pixel_size()[0]),
-        single.map(l => `"${l.get_label()}": ${slot(l)}px`).join("; "),
+        `${single.length} readouts showing one digit, each filling its column from the left`,
+        single.length > 0 &&
+            single.every(l => inFontOf(l, l.get_label()!) === slot(l) && l.get_xalign() === 0),
+        single.map(l => `"${raw(l)}": ${slot(l)}px, xalign ${l.get_xalign()}`).join("; "),
     )
     const realLook = async (total: number, want: number, what: string, settle = 1500) => {
         setTray(total - realFixed())

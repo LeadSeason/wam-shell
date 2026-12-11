@@ -231,15 +231,30 @@ widget-class list comment in `scss/widgets/bar/bar.scss`.
   which the fit reads. Measured: the clock's time spanned 51–65px;
   tabular, every time of day is 71px. Tabular figures make digits
   equal; a number that GAINS a digit is still wider. So a readout whose
-  digit count changes as it ticks (a percentage) also holds a slot:
-  `pinReadout` in `sysStats.tsx` sets the label's minimum width to its
-  two-digit form (`twoDigitForm`), measured in the label's own font on
-  `map` — a label's stylesheet style is not computed before its first
-  layout, and `css-changed` is a class vfunc, not a signal. Measured on
-  the real monitor: "CPU 0%" is as wide as "CPU 99%", and no wider. A
-  new ticking number on the bar goes on the tabular list, and gets a
-  slot if its digit count changes; one set in the mono face needs
-  neither.
+  digit count changes as it ticks (a percentage) also holds a column
+  two digits wide, in two pieces (`lib/sysstats`, `sysStats.tsx`).
+  `padReadings` shows a one-digit reading with a figure space (U+2007)
+  before it — in the bar's face that is a digit's width, so "CPU ␣8%"
+  is as wide as "CPU 12%", and the name, the unit and the sparkline
+  after it keep their places — and `pinReadout` sets the label's
+  minimum width to the wider of that and of its two-digit form
+  (`twoDigitForm`): the floor, for a face whose figure space is not its
+  digit's width. The label takes `xalign={0}` — a `Gtk.Label` centres
+  in whatever room it is given, which would slide the readout by half a
+  digit instead. Measured on the real monitor, the CPU reading crossing
+  ten three times each way: with the slot alone the readout's text moved
+  5px left and 5px right while its sparkline held; with the column its
+  left edge, its right edge and everything after it are the same in
+  every frame. Three things that floor needs, each learned: it is
+  measured on `map` (a label's stylesheet style is not computed before
+  its first layout, and `css-changed` is a class vfunc, not a signal);
+  from a layout carrying the label's own attributes (GTK applies
+  `font-variant-numeric` to a label's LAYOUT, not to its widget, so a
+  probe made without them measures proportional digits, a few pixels
+  narrow); and in the label's own font rather than by GTK's character
+  count (10–20px generous on "NV 0% 42.93°C"). A new ticking number on
+  the bar goes on the tabular list, and gets a column if its digit
+  count changes; one set in the mono face needs neither.
 - **No gate compiles the scss. `pnpm verify:scss` does** — run it after
   touching anything under `scss/`. It compiles per theme and loads each
   result through GTK's parser, and treats a dart-sass deprecation as a

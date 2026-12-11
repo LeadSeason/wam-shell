@@ -35,6 +35,7 @@ import {
     DISK_USED_CRIT,
     sumDiskSectors,
     twoDigitForm,
+    padReadings,
 } from "../src/lib/sysstats"
 
 test("formatRate: bytes below 1 KiB stay in B/s", () => {
@@ -630,4 +631,35 @@ test("twoDigitForm: a digit that is part of a name is not a reading", () => {
     eq(twoDigitForm("GPU0 1% 9°C"), "GPU0 99% 99°C")
     eq(twoDigitForm("GPU1 5% 100°C"), "GPU1 99% 100°C")
     eq(twoDigitForm("GPU2"), "GPU2")
+})
+
+test("padReadings: a one-digit reading gets a figure space, so numbers sit in a column", () => {
+    const F = "\u2007"
+    eq(padReadings("CPU 8%"), `CPU ${F}8%`)
+    eq(padReadings("CPU 12%"), "CPU 12%") // two digits keep their own
+    eq(padReadings("CPU 100%"), "CPU 100%")
+    eq(padReadings("DISK 7%"), `DISK ${F}7%`)
+    eq(padReadings("AMD 2% 40°C"), `AMD ${F}2% 40°C`) // each reading on its own
+    eq(padReadings("AMD 5% 9°C"), `AMD ${F}5% ${F}9°C`)
+    eq(padReadings("NV 0% 42.93°C"), `NV ${F}0% 42.93°C`)
+    eq(padReadings("0.5 GHz"), `${F}0.5 GHz`) // a fraction belongs to its reading
+    eq(padReadings("42.5°C"), "42.5°C") // and is not a reading of its own
+})
+
+test("padReadings: a digit that is part of a name is not a reading", () => {
+    const F = "\u2007"
+    eq(padReadings("GPU0 1% 9°C"), `GPU0 ${F}1% ${F}9°C`)
+    eq(padReadings("GPU1 5% 100°C"), `GPU1 ${F}5% 100°C`)
+    eq(padReadings("GPU2"), "GPU2")
+})
+
+test("padReadings, twoDigitForm: the column and its floor are the same shape", () => {
+    // the floor (pinReadout) is the wider of the two, and they differ
+    // only in what stands in a one-digit reading's first slot: a figure
+    // space against a 9, the same width in the bar's face
+    const F = "\u2007"
+    for (let d = 0; d <= 9; d++) {
+        const raw = `NV ${d}% 42.93°C`
+        eq(padReadings(raw).replace(`${F}${d}`, "99"), twoDigitForm(raw))
+    }
 })
