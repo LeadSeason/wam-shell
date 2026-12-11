@@ -1,10 +1,10 @@
 import { Gtk } from "ags/gtk4"
 import { createPoll } from "ags/time"
 import Pango from "gi://Pango?version=1.0"
-import { For, createComputed, createState } from "gnim"
+import { For, createComputed, createState, onCleanup } from "gnim"
 import * as Gcal from "../../../lib/gcal"
 import Config from "../../../config"
-import { connect } from "../../../lib/metrics"
+import { connect, disconnect } from "../../../lib/metrics"
 import { WEEKDAYS } from "../../../lib/relTime"
 import * as tz from "../../../lib/tz"
 
@@ -376,9 +376,16 @@ export default function Clock() {
                 // feature most don't run (and the perf gate counts
                 // startup signal connections)
                 if (Gcal.active) {
-                    connect(self, "notify::active", () => {
+                    const handler = connect(self, "notify::active", () => {
                         if (self.active) Gcal.refresh()
                     })
+                    // a manual connection is paired with a cleanup like
+                    // every other subscription in a bar module: the
+                    // menubutton dies with its monitor, and the signal
+                    // counter (the perf gate's leak detector) has to come
+                    // back down with it. It did not — one handler stayed
+                    // per hotplug rebuild (#395)
+                    onCleanup(() => disconnect(self, handler))
                 }
             }}
         >
