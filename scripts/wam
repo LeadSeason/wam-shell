@@ -265,6 +265,8 @@ start_detached() {
             --property=RestartSteps=6 \
             --property=RestartMaxDelaySec=60 \
             --property=StartLimitIntervalSec=0 \
+            --property=NotifyAccess=all \
+            --property=WatchdogSec=30 \
             --property=ExecStartPre="/usr/bin/env bash $(systemd_quote "$ROOT/scripts/wait-compositor.sh")" \
             -- "$(command -v ags)" run app.tsx && return 0
         log "systemd-run failed — falling back to an unsupervised start"
@@ -700,6 +702,23 @@ Environment=__GLX_VENDOR_LIBRARY_NAME=mesa
 # gate; see the header of the script itself.
 ExecStartPre=/usr/bin/env bash $(systemd_quote "$ROOT/scripts/wait-compositor.sh")
 ExecStart=$(command -v ags) run app.tsx
+# Liveness watchdog (#398). GTK can block the main loop forever waiting
+# for the compositor to confirm a tooltip's nested xdg_popup; the loop
+# never returns, so nothing exits and Restart=always never fires. The
+# shell pings WATCHDOG=1 from a GLib timer (lib/watchdog.ts), and a loop
+# that stops pinging is SIGABRTed by systemd -- its default
+# WatchdogSignal, and the one signal that needs no live main loop --
+# after which the restart policy above brings the shell back. 30s is the
+# explicit trade: a main-loop stall that long costs a core and a
+# restart. The clock starts when the main process is spawned, so the
+# ExecStartPre wait above does not consume it.
+# NotifyAccess=all, not main: the MainPID is the `ags` launcher, which
+# runs the JS in a gjs child, so the pinger is never the main process,
+# and the implicit default here (main) would reject every ping.
+# lib/watchdog.ts clears NOTIFY_SOCKET after arming so the processes the
+# shell spawns cannot send on its behalf.
+NotifyAccess=all
+WatchdogSec=30
 Restart=always
 RestartSec=2
 # Never giving up needs a backoff to go with it, or a shell that can
