@@ -118,7 +118,10 @@ usage: wam <command>
                    a user manager, so a crash restarts instead of leaving
                    the desktop bare; unsupervised otherwise
   stop             stop the shell
-  restart          stop, then start
+  restart          stop, then start. With autostart enabled this restarts
+                   the SERVICE's copy — a shell running outside it (a dev
+                   build, a 'wam start' unit) is quit first, so the two
+                   never hold the instance name at once
   force-start      kill EVERY ags instance, then start (stale-instance broom)
   autostart <enable|disable|status>
                    manage the systemd user service ($SERVICE)
@@ -230,6 +233,7 @@ install_wam_script() {
 # running", with the same result
 running() { ags list 2>/dev/null | grep -qxF "$INSTANCE"; }
 service_enabled() { systemctl --user is-enabled "$SERVICE" &>/dev/null; }
+service_active() { systemctl --user is-active "$SERVICE" &>/dev/null; }
 
 # `wam start` used to be a bare `setsid nohup ags run` with nothing
 # watching it, so any crash left the user with no bar, tray, notifications
@@ -432,7 +436,7 @@ cmd_update() {
         log "Restarting the service"
         systemctl --user restart "$SERVICE"
     elif running; then
-        log "Shell is running outside the service — apply with: wam restart"
+        log "Shell is running outside the service — apply with: wam restart (quits that shell first)"
     fi
 }
 
@@ -479,38 +483,61 @@ refresh_unit() {
 
 cmd_start() {
     require_install
-    if service_enabled; then
-        systemctl --user start "$SERVICE"
+    # Already running — whoever is running it: the service, a transient
+    # unit from an earlier `wam start`, or a dev build from the checkout.
+    # This check comes BEFORE the service branch because `enabled` is not
+    # `running`: the unit is stopped exactly while a dev build is live
+    # (AGENTS.md), and `systemctl start` there starts the service BESIDE
+    # that build — two shells, one instance name, one shared cache
+    # (#402). Handing the name to the service is `wam restart`'s job, and
+    # it takes the name back before it starts.
+    if running; then
+        if service_enabled && ! service_active; then
+            log "already running outside the service — switch to the service's copy with: wam restart"
+        else
+            log "already running"
+        fi
         return
     fi
-    if running; then
-        log "already running"
+    if service_enabled; then
+        systemctl --user start "$SERVICE"
         return
     fi
     start_detached
 }
 
 cmd_stop() {
+    # Every holder of the name, not just the first branch that matches:
+    # with the unit enabled but stopped (#402) `systemctl stop` stopped
+    # nothing and the dev build kept running, so `stop` did nothing while
+    # reporting nothing.
+    if ! service_enabled && ! transient_active && ! running; then
+        log "not running"
+        return
+    fi
     if service_enabled; then
         systemctl --user stop "$SERVICE"
-        return
     fi
     # a transient unit carries Restart=always too: `ags quit` alone would
     # be answered by an immediate respawn two seconds later
     if transient_active; then
         systemctl --user stop "$(transient_unit)"
-        return
     fi
     if running; then
         ags quit -i "$INSTANCE" || true
-    else
-        log "not running"
     fi
 }
 
 cmd_restart() {
     require_install
     if service_enabled; then
+        # Enabled is not running: under a dev build the unit is stopped
+        # (#402) — and `systemctl restart` in that state starts the
+        # service BESIDE the build, putting two shells on one instance
+        # name. Take the name back first, then restart into it.
+        if ! service_active && ! free_instance_name; then
+            die "instance $INSTANCE would not exit — clear every ags instance with: wam force-start"
+        fi
         systemctl --user restart "$SERVICE"
         return
     fi
@@ -520,9 +547,12 @@ cmd_restart() {
         # restarted into the OLD command. Tear it down and make a new one
         systemctl --user stop "$(transient_unit)"
         reset_transient
-    elif running; then
-        ags quit -i "$INSTANCE" || true
-        sleep 1
+    fi
+    # anything else holding the name: a dev build, a hand-started shell.
+    # `ags quit` returns before the instance leaves `ags list`, and the
+    # very next thing this command does is start a shell under that name
+    if ! free_instance_name; then
+        die "instance $INSTANCE would not exit — clear every ags instance with: wam force-start"
     fi
     start_detached
 }
@@ -546,6 +576,41 @@ transient_unit() {
 
 transient_active() {
     systemctl --user is-active "$(transient_unit)" &>/dev/null
+}
+
+# Take the instance name back from a shell the SERVICE is not running, so
+# the caller can start a shell under that name itself.
+#
+# `service_enabled` says only that the unit is wanted at login. The state
+# AGENTS.md prescribes for working on the shell is "enabled, stopped, dev
+# build running", and every path that branches on `service_enabled` alone
+# then starts a second shell next to that build: two instances on one
+# name, racing for the bus name and the shared cache (#402) — the same
+# collision the Restart=always warning describes, from the other side.
+#
+# A transient unit is stopped FIRST: its Restart=always would answer a
+# plain `ags quit` with a fresh shell two seconds later. Then the instance
+# is quit and the name is watched until `ags list` actually drops it —
+# `ags quit` returns before the instance's socket is gone.
+#
+# Returns 1 when the name is still taken after the timeout. Callers must
+# NOT start a shell then: quietly starting anyway is the bug this exists
+# for.
+free_instance_name() {
+    if transient_active; then
+        log "Stopping the transient unit $(transient_unit) (Restart=always would respawn the instance)"
+        systemctl --user stop "$(transient_unit)" || true
+    fi
+    if running; then
+        log "Quitting the running shell (instance $INSTANCE) to free the instance name"
+        ags quit -i "$INSTANCE" 2>/dev/null || true
+    fi
+    local i
+    for ((i = 0; i < 50; i++)); do
+        running || return 0
+        sleep 0.1
+    done
+    return 1
 }
 
 cmd_force_start() {
