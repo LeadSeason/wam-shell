@@ -136,8 +136,11 @@ turn one on and read what it asks for.
   (`hide_when_screen_sharing`) sees right now, plus what it recently
   masked on, with the exact `[screen_share] ignore_apps` value for each.
 - `wam start` / `stop` / `restart` / `force-start` — lifecycle for the
-  running shell. `force-start` kills EVERY ags instance first — the fix
-  for "some stale instance holds the bus name".
+  running shell. `start` is a no-op when a shell is already up, whoever
+  started it; with autostart enabled `restart` hands the instance name to
+  the service first (quitting a dev build or a `wam start` unit), so two
+  shells never hold the name at once. `force-start` kills EVERY ags
+  instance first — the fix for "some stale instance holds the bus name".
 - `wam autostart enable|disable|status` — a systemd user service
   (`wam-shell.service`) that starts the shell at login. Enable is enough
   once; no compositor config edits.
