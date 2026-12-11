@@ -210,9 +210,10 @@ widget-class list comment in `scss/widgets/bar/bar.scss`.
   and indicators never) and `widgets/bar/panelSlots.tsx` applies it
   after each layout. It sheds AT ONCE and takes back only once the room
   has lasted a minute (`RESTORE_DWELL_MS`): a panel at the edge of its
-  output moves 10–20px per second as its readouts' digits change, and
-  no width band tells that from a module leaving — with 8px and no
-  dwell the sparklines came back 82 times in an evening. A compact
+  output still moves when a readout gains a digit — and moved 10–20px a
+  second before the bar had tabular digits — and no width band tells
+  that from a module leaving: with 8px and no dwell the sparklines came
+  back 82 times in an evening. A compact
   form is STEPPED, a step wider than the noise (one sparkline): a new
   one is a price per step, a step count and a setter. So a panel module goes through `slot(...)` in
   `widgets/bar/index.tsx` — which is also the wrapper box a
@@ -221,6 +222,17 @@ widget-class list comment in `scss/widgets/bar/bar.scss`.
   that must never vanish stays out of it. The gap between widgets is
   the MODULE's margin, scoped to its slot (bar.scss) — never the
   slot's, which would outlive a module that hides itself.
+- **A readout that ticks gets tabular digits** —
+  `font-variant-numeric: tabular-nums`, one rule in `bar.scss` that
+  lists them. In a proportional face each digit has its own width
+  (Adwaita Sans: a `1` is 3px narrower than a `4` at bar size), so a
+  number that changes every second moved whatever sat to its right — a
+  sparkline, the rate after the stats — and the panel's total width,
+  which the fit reads. Measured: the clock's time spanned 51–65px;
+  tabular, every time of day is 71px. A readout still changes width
+  when it gains or loses a digit, which is what the fit's slack and
+  dwell are left covering. A new ticking number on the bar goes on that
+  list; one set in the mono face needs nothing.
 - **No gate compiles the scss. `pnpm verify:scss` does** — run it after
   touching anything under `scss/`. It compiles per theme and loads each
   result through GTK's parser, and treats a dart-sass deprecation as a
