@@ -30,6 +30,7 @@ import GLib from "gi://GLib?version=2.0"
 import { createRoot, createState, createComputed, type Accessor } from "gnim"
 import { panelSlot, usePanelFit, type PanelSlot } from "../../src/widgets/bar/panelSlots"
 import SysStats, { SPARKLINE_PX, sparklineCount } from "../../src/widgets/bar/barModules/sysStats"
+import { twoDigitForm } from "../../src/lib/sysstats"
 import { RESTORE_DWELL_MS } from "../../src/lib/panelFit"
 
 const STEP = 38
@@ -108,6 +109,7 @@ function mount(end: (slot: ReturnType<typeof slotMaker>) => (JSX.Element | null)
             <window
                 visible
                 name="panel-fit-harness"
+                class="Bar"
                 $={self => {
                     // the centerbox's $ ran while the child below was built
                     fit.attach(self as Gtk.Window, content!)
@@ -306,6 +308,21 @@ async function main() {
     // ---------------- the real stats monitor: does the step count reach its sparklines?
     print("\nthe real stats monitor, as the bar builds it\n")
     setTray(100)
+    // The two bar rules the slots depend on, as the bar gets them
+    // (bar.scss): the monitor's small type, and tabular digits. With no
+    // stylesheet at all a label's first layout and its styled one are
+    // the same font, and a slot measured before its label was styled
+    // would look correct here and be wrong on the bar
+    const type = new Gtk.CssProvider()
+    type.load_from_string(
+        "window.Bar .sysStats label { font-size: 0.85em; font-variant-numeric: tabular-nums; }",
+    )
+    const display = Gdk.Display.get_default()!
+    Gtk.StyleContext.add_provider_for_display(
+        display,
+        type,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+    )
     const count = sparklineCount.peek()
     const real = mount(slot => [
         slot("stats", <SysStats compact={realSteps} />, {
@@ -341,6 +358,43 @@ async function main() {
         onShow() === count,
         `got ${onShow()}`,
     )
+
+    const monitor = real.slots.find(s => s.name === "stats")!.box
+    const readouts: Gtk.Label[] = []
+    const readoutClasses = ["statCpu", "statRam", "statDisk", "statGpu"]
+    descend(monitor, widget => {
+        if (widget instanceof Gtk.Label && readoutClasses.some(c => widget.has_css_class(c)))
+            readouts.push(widget)
+    })
+    /** the width of `text` in a label's own font: its layout's attributes carry it */
+    const inFontOf = (label: Gtk.Label, text: string) => {
+        const probe = label.create_pango_layout(text)
+        probe.set_attributes(label.get_layout().get_attributes())
+        return probe.get_pixel_size()[0]
+    }
+    const slot = (label: Gtk.Label) => label.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
+    const cpuLabel = readouts.find(l => l.has_css_class("statCpu"))!
+    check(
+        "digits are tabular in a readout's own font: 'CPU 1%' is as wide as 'CPU 8%'",
+        inFontOf(cpuLabel, "CPU 1%") === inFontOf(cpuLabel, "CPU 8%"),
+        `${inFontOf(cpuLabel, "CPU 1%")}px vs ${inFontOf(cpuLabel, "CPU 8%")}px`,
+    )
+    // the slot equals the two-digit width in the label's STYLED font —
+    // one measured before the first layout would be the default font's
+    const wrong = readouts.filter(l => slot(l) !== inFontOf(l, twoDigitForm(l.get_label()!)))
+    check(
+        `${readouts.length} readouts, each exactly as wide as its two-digit form and no wider`,
+        readouts.length >= 3 && wrong.length === 0,
+        wrong.map(l => `"${l.get_label()}": ${slot(l)}px`).join("; "),
+    )
+    // the monitor starts on single digits ("CPU 0%"), and those hold the
+    // room of two — or a percentage going 8 → 12 would move its sparkline
+    const single = readouts.filter(l => twoDigitForm(l.get_label()!) !== l.get_label())
+    check(
+        `a one-digit reading holds the room of two (${single.length} showing one)`,
+        single.length > 0 && single.every(l => slot(l) > l.get_layout().get_pixel_size()[0]),
+        single.map(l => `"${l.get_label()}": ${slot(l)}px`).join("; "),
+    )
     const realLook = async (total: number, want: number, what: string, settle = 1500) => {
         setTray(total - realFixed())
         await sleep(settle)
@@ -368,6 +422,7 @@ async function main() {
     real.fit.dispose()
     real.win.destroy()
     real.root()
+    Gtk.StyleContext.remove_provider_for_display(display, type)
 
     const elapsed = Date.now() - started
     const cpu = (cpuTicks() - cpuAt) * 10
@@ -381,7 +436,12 @@ app.start({
     instanceName: "wam-panel-fit-harness",
     requestHandler: (_argv, res) => res("harness"),
     main: () => {
-        void main()
+        // a harness that dies quietly just idles to the runner's timeout
+        // and says nothing. Say what went wrong, and fail
+        main().catch(e => {
+            print(`\nHARNESS ERROR: ${e}\n${e.stack ?? ""}`)
+            app.quit(2)
+        })
         return []
     },
 })
