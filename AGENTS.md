@@ -229,10 +229,17 @@ widget-class list comment in `scss/widgets/bar/bar.scss`.
   number that changes every second moved whatever sat to its right — a
   sparkline, the rate after the stats — and the panel's total width,
   which the fit reads. Measured: the clock's time spanned 51–65px;
-  tabular, every time of day is 71px. A readout still changes width
-  when it gains or loses a digit, which is what the fit's slack and
-  dwell are left covering. A new ticking number on the bar goes on that
-  list; one set in the mono face needs nothing.
+  tabular, every time of day is 71px. Tabular figures make digits
+  equal; a number that GAINS a digit is still wider. So a readout whose
+  digit count changes as it ticks (a percentage) also holds a slot:
+  `pinReadout` in `sysStats.tsx` sets the label's minimum width to its
+  two-digit form (`twoDigitForm`), measured in the label's own font on
+  `map` — a label's stylesheet style is not computed before its first
+  layout, and `css-changed` is a class vfunc, not a signal. Measured on
+  the real monitor: "CPU 0%" is as wide as "CPU 99%", and no wider. A
+  new ticking number on the bar goes on the tabular list, and gets a
+  slot if its digit count changes; one set in the mono face needs
+  neither.
 - **No gate compiles the scss. `pnpm verify:scss` does** — run it after
   touching anything under `scss/`. It compiles per theme and loads each
   result through GTK's parser, and treats a dart-sass deprecation as a

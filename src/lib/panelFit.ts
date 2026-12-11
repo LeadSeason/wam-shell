@@ -26,12 +26,13 @@
 // `overflow` says by how much; the bar is then off-screen at the end
 // exactly as before, which nothing short of removing a module can fix.
 //
-// IT SETTLES. A panel at the edge of its output is not a fixed size. A
-// readout that changes every second moves it whenever it gains or loses
-// a digit — and it used to move far more often than that: in a
+// IT SETTLES. A panel at the edge of its output is not a fixed size: a
+// widget appears, or a readout outgrows the room it holds (a percentage
+// reaching 100). It used to move far more often than that: in a
 // proportional face every digit has its own width, and before the bar's
 // readouts took tabular digits (bar.scss) the clock's time alone was
-// 13px wider at 22:44:44 than at 22:11:11. So the panel sheds AT ONCE
+// 13px wider at 22:44:44 than at 22:11:11; before they held the width
+// of two digits (sysStats.ts), every 8 → 12 moved a sparkline. So the panel sheds AT ONCE
 // — it must never be over — and takes back only when the room has
 // lasted: into RESTORE_SLACK of spare width, and only once that same
 // proposal has stood for RESTORE_DWELL_MS (settle). What tells a
@@ -76,9 +77,10 @@ export function shedRank(name: string): number {
 
 /**
  * Spare room, in px, the panel needs before it proposes to take
- * anything back. A readout going 9% → 10% is 8px on the bar. With
- * proportional digits — which the bar's readouts still had when this
- * was 8px — a GPU readout with a two-decimal temperature swung 16px
+ * anything back. A percentage reaching 100% is 8px on the bar (9 → 10
+ * is nothing: readouts hold the width of two digits). With proportional
+ * digits — which the bar's readouts still had when this was 8px — a GPU
+ * readout with a two-decimal temperature swung 16px
  * between one second and the next, and 8px was inside that noise. On
  * its own a band this wide would not have stopped the flicker, only
  * delayed it, which is what the dwell is for.
