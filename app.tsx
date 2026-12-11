@@ -40,6 +40,7 @@ import { forceExitStreamedChildren } from "./src/lib/streamLines"
 import { applyQSettingsNoAnim } from "./src/lib/osd"
 import { connect, disconnect } from "./src/lib/metrics"
 import { runDisposers } from "./src/lib/lifecycle"
+import { startWatchdog } from "./src/lib/watchdog"
 
 // The one place module teardown is actually called from.
 //
@@ -83,6 +84,12 @@ function matchMonitor(wanted: string[], m: Gdk.Monitor): boolean {
 }
 
 function main() {
+    // start pinging as soon as the loop can run: systemd began the
+    // watchdog clock when it spawned ags, and the startup before this
+    // point (the module graph, a cold style compile) has spent part of
+    // it. Inert outside the unit (dev/test runs).
+    startWatchdog()
+
     // bundled fallback icons (assets/icons): core UI icon names must
     // resolve even when the system icon theme lacks them (old adwaita,
     // minimal/custom themes). System themes take precedence.

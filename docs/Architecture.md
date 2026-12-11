@@ -57,6 +57,37 @@ means only what the shell actually loaded is torn down, and
 Disposers must be idempotent and safe to call when the module never
 started anything.
 
+## Supervision and liveness
+
+The unit `scripts/wam` writes (and `wam start`'s transient twin) has
+`Restart=always`, so a shell that EXITS comes back in two seconds. A
+shell whose main loop stops running never exits, and no restart policy
+can see that. `WatchdogSec=30` closes that half: `src/lib/watchdog.ts`
+pings `WATCHDOG=1` on systemd's `NOTIFY_SOCKET` from a GLib timer, so
+the pings can only be sent while the loop is actually turning. A frozen
+loop misses them, systemd sends SIGABRT — which, unlike SIGTERM, needs
+no live loop to act on — and the restart policy brings the shell back.
+The core the abort leaves still records where the loop was stuck. The
+unit needs `NotifyAccess=all` for this: the MainPID is the `ags`
+launcher, which runs the JS in a gjs child. The module clears the three
+notification variables after arming, so the processes the shell spawns
+cannot send on its behalf.
+
+systemd starts the clock when it spawns the main process, so
+`ExecStartPre` (the compositor wait) is outside it while startup inside
+the process is not. A kill shows as `Result=watchdog` and
+`Watchdog timeout (limit 30s)!` in the journal; systemd signals the
+whole cgroup, so the frozen gjs dies with the launcher rather than
+waiting out `TimeoutStopSec`. The threshold is an explicit trade: a
+legitimate main-loop stall that lasts 30s now also costs a core and a
+restart.
+
+The freeze this exists for is #398: a tooltip inside an open popover
+maps a nested `xdg_popup`, and GTK waits without a timeout for the
+compositor to confirm it. `NOTIFY_SOCKET` only exists under a systemd
+service, so a dev shell, the smoke instance and the perf harness never
+arm it.
+
 ## IPC
 
 `src/lib/requestHandler.ts` is a singleton command registry. Widgets
