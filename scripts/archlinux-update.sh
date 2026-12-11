@@ -44,9 +44,19 @@ log() {
     printf "\033[1;34m[update]\033[0m %s\n" "$1"
 }
 
+# The keyring first, on its own. An out-of-date archlinux-keyring makes
+# pacman refuse signatures part-way through -Syu, and --noconfirm then
+# leaves the system half-updated. This refreshes the databases and
+# upgrades only the keyring; the -Su below then runs on those same
+# databases. --needed keeps the step a no-op while the keyring is current.
+log "Refreshing the keyring..."
+
+sudo pacman -Sy archlinux-keyring --needed --noconfirm
+
 log "Starting full system update..."
 
-sudo pacman -Syu --noconfirm
+# -Su, not -Syu: the databases were refreshed by the keyring step above
+sudo pacman -Su --noconfirm
 
 if command -v yay >/dev/null 2>&1; then
     log "Updating AUR packages..."
