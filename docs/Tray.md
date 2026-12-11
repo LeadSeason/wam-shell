@@ -96,6 +96,34 @@ Three layers decide what actually renders:
   `image-missing-symbolic` fallback glyph rather than an empty pill, so
   it stays visible and clickable.
 
+## The menu importer (libappmenu-glib-translator)
+
+Right-click menus come from `AstalTray.TrayItem`'s `menu-model` /
+`action-group`, which astal builds with
+[appmenu-glib-translator](https://gitlab.com/vala-panel-project/vala-panel-appmenu).
+That library parses each item's `GetLayout` reply on a 100 ms idle.
+
+A shell died in that parser ten times in one day (wam-shell#388). A
+`GetLayout` that failed while the parse idle was armed left the importer's
+`current_layout` pointing at a variant its own `g_autoptr` had already
+freed, and the idle parsed the freed memory. Upstream fixed it in
+`f996ac1` (2026-11-19, "fix garbage deref on exit"); a build older than
+that is vulnerable even though nothing in the shell triggers it except a
+menu update that fails.
+
+`tests/manual/reproduce-388-dbusmenu-layout-uaf.js` drives the sequence
+against the installed library directly:
+
+```sh
+dbus-run-session -- gjs -m tests/manual/reproduce-388-dbusmenu-layout-uaf.js
+```
+
+SURVIVED means the library is past `f996ac1`. SIGSEGV (exit 139) means it
+is not — rebuild the package. The same harness' `malformed` scenario
+covers Proton VPN's non-spec layout children (`(ia{sv}a(ia{sv}av))`), which
+used to be iterated uninitialised; the local PKGBUILD guard skips the item
+instead.
+
 ## Icon spacing (`tray.spacing`)
 
 `spacing` controls the gap **between tray icons** (never the gap
