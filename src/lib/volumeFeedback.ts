@@ -42,6 +42,22 @@ import { ensureGst } from "./gstreamer"
 // a row, retires the native path for the session and clicks take the
 // subprocess player from then on.
 //
+// The queue audit only covers HALF that failure: a stream can drain
+// appsrc completely while rendering nothing at all. Observed live
+// (PipeWire 1.6.12, analog sink): pushes OK, queue at zero bytes,
+// stream "running" and linked, and clicks never reached the device —
+// they surfaced only when an unrelated fresh stream resynced the
+// graph, which reads as the feedback sounding seconds late. The
+// RenderWatch therefore also audits the SINK: pulsesink's reported
+// position advances with real time on a healthy stream and freezes
+// solid on a stalled one (measured: the identical nanosecond value
+// across a second while pushes succeeded). An audit window that
+// rendered less than half the sample, twice in a row, retires the
+// native path the same way. Reproduced with provide-clock both ways,
+// with keepalive silence fed between clicks, and on freshly built
+// pipelines — the stall lives below GStreamer's queue, so only a
+// render-side reading can see it.
+//
 // Deliberately NOT played for the microphone pill: a mic change has no
 // audible reference level to confirm.
 
@@ -61,6 +77,7 @@ let decodeFailed = false
 
 let pipeline: Gst.Element | null = null
 let appsrc: Gst.Element | null = null
+let sink: Gst.Element | null = null
 let bus: Gst.Bus | null = null
 // two pipeline errors (device gone mid-play and it does not come back)
 // retire the native path for the session; one error gets one rebuild,
@@ -70,6 +87,12 @@ let nativeFailed = false
 // setup trouble is worth one line, once — a per-click warn would spam
 // exactly when ramping
 let warned = false
+// the previous audit's sink position; the advance between two of them is
+// what the RenderWatch judges. null = no baseline yet (fresh stream) or
+// the query could not answer this time. Declared up here because
+// teardownPipeline resets them — same section as the state they belong to
+let lastRenderPos: number | null = null
+let lastRenderProgress: number | null = null
 
 function teardownPipeline() {
     if (pipeline === null) return
@@ -77,8 +100,13 @@ function teardownPipeline() {
     bus?.remove_signal_watch()
     bus = null
     appsrc = null
+    sink = null
     pipeline = null
     cancelDrainCheck()
+    // a rebuilt pipeline is a new stream with a new position domain;
+    // the render audit must not compare across the two
+    lastRenderPos = null
+    lastRenderProgress = null
 }
 
 // a stalled stream gets no second pipeline: a rebuild reproduces the
@@ -148,6 +176,7 @@ function ensurePipeline(): boolean {
         })
         pipeline = p
         appsrc = s
+        sink = k
         bus = b
         return true
     } catch (e) {
@@ -404,6 +433,57 @@ export class DeliveryWatch {
     }
 }
 
+/**
+ * The render decision for the native pipeline, GTK-free so tests can
+ * drive it: `check` takes the sink position's advance (in Gst.Time ns)
+ * across one audit window — every armed window contains at least one
+ * push, since only a push arms it. `null` is an unreadable query: no
+ * verdict either way (a frozen stream reports a value, it does not
+ * fail). An advance below `minProgressNs` is a strike; two consecutive
+ * strikes call `onRetire` once, a healthy advance clears them. The
+ * two-strike margin matters here: the retire is permanent, so a single
+ * hiccup (a late main-loop tick, one flaky query) must not cost the
+ * session its native path.
+ */
+export class RenderWatch {
+    private _strikes = 0
+    private retired = false
+
+    constructor(
+        private readonly minProgressNs: number,
+        private readonly onRetire: () => void,
+    ) {}
+
+    /** Advance observed across one audit window; true = just retired. */
+    check(progressNs: number | null): boolean {
+        if (progressNs === null) return false
+        if (progressNs >= this.minProgressNs) {
+            this._strikes = 0
+            return false
+        }
+        this._strikes++
+        if (this._strikes >= 2 && !this.retired) {
+            this.retired = true
+            this.onRetire()
+            return true
+        }
+        return false
+    }
+
+    get strikes(): number {
+        return this._strikes
+    }
+
+    get hasRetired(): boolean {
+        return this.retired
+    }
+
+    reset() {
+        this._strikes = 0
+        this.retired = false
+    }
+}
+
 // the PCM push is effectively free, but the sound itself is 67ms and a
 // continuous stream would blend ticks spaced under it; 100ms keeps
 // them discrete and still reads as a live ramp
@@ -413,16 +493,28 @@ const pacer = new ClickPacer(MIN_INTERVAL_MS)
 
 // ------------------------------------------------- delivery watch
 //
-// One bounded audit per push: DRAIN_GRACE_MS after pushing, the appsrc
-// queue must be below one whole sample. A healthy live pipeline
-// consumes the 67ms sample within a quantum or two; a stalled stream
-// still holds all of it. Armed once per burst (a ramp's later pushes
-// fall inside the armed window and are judged by the same reading).
+// One bounded audit per push, from two sides. The QUEUE side:
+// DRAIN_GRACE_MS after pushing, the appsrc queue must be below one
+// whole sample. A healthy live pipeline consumes the 67ms sample within
+// a quantum or two; a stalled stream still holds all of it. The RENDER
+// side: the sink's reported position must have advanced across the
+// window — a stream can drain its queue perfectly while rendering
+// nothing, and only this reading sees that. Armed once per burst (a
+// ramp's later pushes fall inside the armed window and are judged by
+// the same reading).
 
 const DRAIN_GRACE_MS = 300
 
+// half the 67ms sample: comfortably below the ~300ms a healthy stream
+// advances in one window and far above the zero a frozen one reports
+const MIN_RENDER_PROGRESS_NS = 33_000_000
+
 const deliveryWatch = new DeliveryWatch(() =>
     retireNative("clicks not reaching the sink (queue never drains)"),
+)
+
+const renderWatch = new RenderWatch(MIN_RENDER_PROGRESS_NS, () =>
+    retireNative("clicks not rendering (sink position frozen)"),
 )
 
 let drainCheck: number | null = null
@@ -441,8 +533,31 @@ function armDrainCheck() {
         drainCheck = null
         if (appsrc === null || pcm === null) return GLib.SOURCE_REMOVE
         deliveryWatch.check(appsrcQueueBytes(appsrc), pcm.byteLength)
+        // every armed window contains a push (only a push arms it), so
+        // the advance is only ever judged over windows that had audio
+        // to render; the first reading of a stream is its baseline
+        if (sink !== null) {
+            const pos = sinkPositionNs(sink)
+            if (pos !== null && lastRenderPos !== null) {
+                lastRenderProgress = pos - lastRenderPos
+                renderWatch.check(lastRenderProgress)
+            } else {
+                lastRenderProgress = null
+            }
+            lastRenderPos = pos
+        }
         return GLib.SOURCE_REMOVE
     })
+}
+
+// the sink's own reported position (Gst.Time ns) — the render-side
+// reading. A live stream's position advances with real time; a stalled
+// one freezes on the exact same value while pushes keep succeeding.
+// Unanswerable (no stream yet, sink NULL) is null, which is not a
+// verdict: a frozen stream reports a value, it does not fail the query
+function sinkPositionNs(k: Gst.Element): number | null {
+    const [ok, pos] = k.query_position(Gst.Format.TIME)
+    return ok && typeof pos === "number" && pos >= 0 ? pos : null
 }
 
 // the queue audit's reading: bytes still sitting in appsrc. This gjs
@@ -513,6 +628,7 @@ export function dispose() {
     cancelDrainCheck()
     pacer.reset()
     deliveryWatch.reset()
+    renderWatch.reset()
     teardownPipeline()
     proc?.force_exit()
     proc = null
@@ -529,10 +645,11 @@ CommandRegistry.get_default().register({
     help: `feedback
   Reports the state of the volume click's playback: the decoded
   sample, the native GStreamer pipeline (present? state? bytes still
-  queued in appsrc?), the delivery watch (two undrained audits retire
-  the native path — that is the counter to read when clicks go
-  missing), the subprocess fallback command, and the last click's
-  path. JSON on one line.`,
+  queued in appsrc? sink position?), the delivery watches (a queue
+  that never drains or a sink position that never advances — two
+  readings in a row either way — retires the native path; those are
+  the counters to read when clicks go missing), the subprocess
+  fallback command, and the last click's path. JSON on one line.`,
     main: () => {
         let pipelineState: string | null = null
         let queuedBytes: number | null = null
@@ -550,8 +667,11 @@ CommandRegistry.get_default().register({
             nativeErrors,
             pipelineState,
             queuedBytes,
+            renderPosNs: sink !== null ? sinkPositionNs(sink) : null,
+            renderProgressNs: lastRenderProgress,
             drainStrikes: deliveryWatch.strikes,
-            nativeRetired: deliveryWatch.hasRetired || nativeFailed,
+            renderStrikes: renderWatch.strikes,
+            nativeRetired: deliveryWatch.hasRetired || renderWatch.hasRetired || nativeFailed,
             lastPlay:
                 lastPlay === null ? null : { agoMs: Date.now() - lastPlay.at, via: lastPlay.via },
             lastClickAgoMs: Date.now() - pacer.lastFire,
