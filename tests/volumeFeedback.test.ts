@@ -1,5 +1,5 @@
 import { test, eq } from "./framework"
-import { ClickPacer, DeliveryWatch } from "../src/lib/volumeFeedback"
+import { ClickPacer, DeliveryWatch, RenderWatch } from "../src/lib/volumeFeedback"
 
 // The volume OSD's audio feedback must not spawn a player per key-repeat
 // step, nor swallow the last click of a burst. ClickPacer folds events
@@ -142,5 +142,87 @@ test("watch: reset clears strikes and the verdict", () => {
     w.reset()
     eq(w.hasRetired, false)
     eq(w.check(SAMPLE * 2, SAMPLE), false, "strikes start over after reset")
+    eq(retired.length, 1, "reset does not un-fire an already-made verdict")
+})
+
+// RenderWatch: the queue audit only sees delivery INTO the pipeline.
+// A stream can drain appsrc perfectly while rendering nothing —
+// observed live: pushes OK, queue at zero, sink position frozen on the
+// same nanosecond value while the clock ran. The decision: an audit
+// window that advanced less than half a sample is a strike, two in a
+// row retire the native path; an unreadable query gets no verdict, and
+// a healthy advance clears the strikes.
+
+const MIN_PROGRESS = 33
+
+function render(): [RenderWatch, number[]] {
+    const retired: number[] = []
+    return [new RenderWatch(MIN_PROGRESS, () => retired.push(1)), retired]
+}
+
+test("render: a real-time advance never retires", () => {
+    const [w, retired] = render()
+    eq(w.check(300), false)
+    eq(w.check(1000), false)
+    eq(retired.length, 0)
+})
+
+test("render: a frozen reading is a strike, not a retire", () => {
+    const [w, retired] = render()
+    eq(w.check(0), false)
+    eq(retired.length, 0, "a single frozen window gets no verdict yet")
+    eq(w.strikes, 1)
+})
+
+test("render: two frozen windows in a row retire the path", () => {
+    const [w, retired] = render()
+    eq(w.check(0), false, "first strike")
+    eq(w.check(0), true, "second consecutive strike retires")
+    eq(retired.length, 1)
+    eq(w.hasRetired, true)
+})
+
+test("render: an unreadable reading judges nothing", () => {
+    const [w, retired] = render()
+    w.check(0) // strike
+    eq(w.check(null), false, "no verdict while the query cannot answer")
+    eq(w.strikes, 1, "the strike neither grows nor clears")
+    eq(w.check(0), true, "the next frozen window retires")
+    eq(retired.length, 1)
+})
+
+test("render: a healthy advance between strikes clears them", () => {
+    const [w, retired] = render()
+    w.check(0)
+    eq(w.check(400), false, "position moving again: healthy")
+    eq(w.strikes, 0)
+    w.check(0)
+    eq(retired.length, 0, "the second strike never accumulated")
+})
+
+test("render: a backwards jump is a strike, not progress", () => {
+    // a resync can move the position back once; it is not an advance
+    const [w, retired] = render()
+    eq(w.check(-500), false)
+    eq(w.strikes, 1)
+    eq(retired.length, 0)
+})
+
+test("render: retire fires once, further checks stay retired", () => {
+    const [w, retired] = render()
+    w.check(0)
+    w.check(0)
+    eq(w.check(0), false, "no repeat verdicts")
+    eq(retired.length, 1)
+})
+
+test("render: reset clears strikes and the verdict", () => {
+    const [w, retired] = render()
+    w.check(0)
+    w.check(0)
+    eq(retired.length, 1)
+    w.reset()
+    eq(w.hasRetired, false)
+    eq(w.check(0), false, "strikes start over after reset")
     eq(retired.length, 1, "reset does not un-fire an already-made verdict")
 })
